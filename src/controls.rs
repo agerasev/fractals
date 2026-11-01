@@ -10,11 +10,15 @@ use wgame_egui::egui::{self, Color32};
 
 pub struct Controls {
     pub expanded: bool,
+    pub progress: String,
 }
 
 impl Default for Controls {
     fn default() -> Self {
-        Self { expanded: true }
+        Self {
+            expanded: true,
+            progress: String::new(),
+        }
     }
 }
 
@@ -70,6 +74,8 @@ impl Controls {
             ui.separator();
             egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
                 rendering_controls(ui, settings);
+                quality_controls(ui, &mut settings.quality);
+                ui.small(&self.progress);
                 ui.add_space(12.0);
                 view_controls(ui, view);
                 ui.add_space(12.0);
@@ -91,7 +97,7 @@ fn rendering_controls(ui: &mut egui::Ui, settings: &mut Settings) {
     ui.strong("Rendering");
     ui.horizontal(|ui| {
         ui.label("Max depth")
-            .on_hover_text("Maximum iterations per pixel");
+            .on_hover_text("Maximum iterations per sample");
         ui.add(
             egui::DragValue::new(&mut settings.max_iterations)
                 .range(1..=MAX_ITERATIONS)
@@ -103,6 +109,33 @@ fn rendering_controls(ui: &mut egui::Ui, settings: &mut Settings) {
             .on_hover_text("Points that have not escaped at the current depth");
         ui.color_edit_button_srgb(&mut settings.interior);
     });
+}
+
+fn quality_controls(ui: &mut egui::Ui, quality: &mut crate::progressive::Quality) {
+    use crate::progressive::{MAX_LOD, MIN_LOD, label};
+    ui.add_space(8.0);
+    ui.strong("Progressive rendering");
+    ui.horizontal(|ui| {
+        ui.label("First LoD");
+        ui.add(egui::DragValue::new(&mut quality.min_lod).range(MIN_LOD..=quality.max_lod));
+        ui.label(label(quality.min_lod));
+    });
+    ui.horizontal(|ui| {
+        ui.label("Last LoD");
+        ui.add(egui::DragValue::new(&mut quality.max_lod).range(quality.min_lod..=MAX_LOD));
+        ui.label(label(quality.max_lod));
+    });
+    ui.horizontal(|ui| {
+        ui.label("Batch budget")
+            .on_hover_text("Adaptive submission-to-completion target, not a hard deadline");
+        ui.add(
+            egui::DragValue::new(&mut quality.budget_ms)
+                .range(1.0..=16.0)
+                .speed(0.25)
+                .suffix(" ms"),
+        );
+    });
+    *quality = quality.normalized();
 }
 
 fn view_controls(ui: &mut egui::Ui, view: &mut View) {

@@ -1,8 +1,12 @@
 use super::*;
+use crate::palette::MAX_STOPS;
 use std::time::Duration;
-use wgame::{gfx::Offscreen, glam::Vec4};
+use wgame::{
+    gfx::Offscreen,
+    glam::{Vec2, Vec4},
+};
 
-fn graphics() -> Graphics {
+pub(super) fn graphics() -> Graphics {
     futures::executor::block_on(async {
         let instance =
             wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
@@ -23,7 +27,7 @@ fn graphics() -> Graphics {
     })
 }
 
-fn pixels(target: &mut Offscreen) -> Vec<[u8; 4]> {
+pub(super) fn pixels(target: &mut Offscreen) -> Vec<[u8; 4]> {
     let (width, height) = target.size();
     let stride = (width * 4).div_ceil(256) * 256;
     let buffer = target
@@ -81,6 +85,27 @@ fn pixels(target: &mut Offscreen) -> Vec<[u8; 4]> {
     pixels
 }
 
+fn finish(renderer: &mut Renderer, size: [u32; 2], view: &View, settings: &Settings) {
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        renderer.update(size, view, settings).unwrap();
+        if renderer.is_complete() {
+            break;
+        }
+        assert!(Instant::now() < deadline, "renderer did not complete");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
+fn render(renderer: &mut Renderer, target: &mut impl Target, view: &View, settings: &Settings) {
+    let mut settings = settings.clone();
+    settings.quality.min_lod = 0;
+    settings.quality.max_lod = 0;
+    let (w, h) = target.size();
+    finish(renderer, [w, h], view, &settings);
+    renderer.draw(target);
+}
+
 // An f64 oracle checks GPU coordinates, iteration indexing, logarithms, and
 // palette values. Comparisons avoid long chaotic orbits where f32 legitimately
 // disagrees; known interior points are checked separately.
@@ -105,7 +130,7 @@ fn reference(cx: f64, cy: f64, settings: &Settings) -> Option<[u8; 4]> {
 #[ignore = "requires a GPU adapter; run with --ignored"]
 fn physical_pixel_centers_match_smooth_f64_reference() {
     let graphics = graphics();
-    let renderer = Renderer::new(&graphics);
+    let mut renderer = Renderer::new(&graphics, || {}).unwrap();
     let settings = Settings::default();
     let view = View {
         center: Vec2::new(-0.45, 0.2),
@@ -113,7 +138,7 @@ fn physical_pixel_centers_match_smooth_f64_reference() {
     };
     for (width, height) in [(73, 51), (51, 73), (146, 102)] {
         let mut target = Offscreen::new(&graphics, (width, height));
-        renderer.draw(&mut target, &view, &settings);
+        render(&mut renderer, &mut target, &view, &settings);
         let actual = pixels(&mut target);
         assert!(
             actual.iter().all(|p| p[3] == 255),
@@ -145,7 +170,8 @@ fn physical_pixel_centers_match_smooth_f64_reference() {
     }
     for center in [Vec2::ZERO, Vec2::new(-1.0, 0.0)] {
         let mut target = Offscreen::new(&graphics, (1, 1));
-        renderer.draw(
+        render(
+            &mut renderer,
             &mut target,
             &View {
                 center,
@@ -158,7 +184,7 @@ fn physical_pixel_centers_match_smooth_f64_reference() {
 
     if let Some(path) = std::env::var_os("FRACTALS_TEST_IMAGE") {
         let mut target = Offscreen::new(&graphics, (960, 640));
-        renderer.draw(&mut target, &View::default(), &settings);
+        render(&mut renderer, &mut target, &View::default(), &settings);
         let mut image = b"P6\n960 640\n255\n".to_vec();
         for pixel in pixels(&mut target) {
             image.extend_from_slice(&pixel[..3]);
@@ -171,14 +197,15 @@ fn physical_pixel_centers_match_smooth_f64_reference() {
 #[ignore = "requires a GPU adapter; run with --ignored"]
 fn borrowed_viewport_preserves_surroundings_and_local_coordinates() {
     let graphics = graphics();
-    let renderer = Renderer::new(&graphics);
+    let mut renderer = Renderer::new(&graphics, || {}).unwrap();
     let view = View::default();
     let mut standalone = Offscreen::new(&graphics, (37, 23));
-    renderer.draw(&mut standalone, &view, &Settings::default());
+    render(&mut renderer, &mut standalone, &view, &Settings::default());
     let expected = pixels(&mut standalone);
     let mut target = Offscreen::new(&graphics, (64, 48));
     target.clear(Vec4::new(1.0, 0.0, 1.0, 1.0));
-    renderer.draw(
+    render(
+        &mut renderer,
         &mut target.viewport((7, 11), (37, 23)).unwrap(),
         &view,
         &Settings::default(),
@@ -200,7 +227,7 @@ fn borrowed_viewport_preserves_surroundings_and_local_coordinates() {
 #[ignore = "requires a GPU adapter; run with --ignored"]
 fn depth_palette_and_interior_edits_update_existing_renderer() {
     let graphics = graphics();
-    let renderer = Renderer::new(&graphics);
+    let mut renderer = Renderer::new(&graphics, || {}).unwrap();
     let mut target = Offscreen::new(&graphics, (1, 1));
     let view = View {
         center: Vec2::ONE,
@@ -211,7 +238,7 @@ fn depth_palette_and_interior_edits_update_existing_renderer() {
         interior: [12, 34, 56],
         ..Default::default()
     };
-    renderer.draw(&mut target, &view, &settings);
+    render(&mut renderer, &mut target, &view, &settings);
     assert_eq!(pixels(&mut target), [[12, 34, 56, 255]]);
     settings.max_iterations = 512;
     settings.palette.set_count(2);
@@ -223,7 +250,7 @@ fn depth_palette_and_interior_edits_update_existing_renderer() {
         settings
             .palette
             .edit(1, if repeat { 1.0 } else { 10.0 }, [0, 0, 255]);
-        renderer.draw(&mut target, &view, &settings);
+        render(&mut renderer, &mut target, &view, &settings);
         let actual = pixels(&mut target)[0];
         let expected = reference(1.0, 1.0, &settings).unwrap();
         assert!(
@@ -237,6 +264,9 @@ fn depth_palette_and_interior_edits_update_existing_renderer() {
     // All stops coincide: the last color wins, even with repeat enabled.
     settings.palette.edit(1, 0.0, [0, 0, 255]);
     settings.palette.set_count(MAX_STOPS);
-    renderer.draw(&mut target, &view, &settings);
+    render(&mut renderer, &mut target, &view, &settings);
     assert_eq!(pixels(&mut target), [[0, 0, 255, 255]]);
 }
+
+#[path = "progressive_tests.rs"]
+mod progressive;

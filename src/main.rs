@@ -1,9 +1,10 @@
-//! A single-resolution Mandelbrot explorer. See `view` for navigation and
+//! A progressively refined Mandelbrot explorer. See `view` for navigation and
 //! `renderer` for the pixel sampling and numerical contracts.
 #![forbid(unsafe_code)]
 
 mod controls;
 mod palette;
+mod progressive;
 mod renderer;
 mod settings;
 mod view;
@@ -44,7 +45,10 @@ async fn main(window: Window<'_>) -> Result<()> {
         }
     });
     let context = host.context().clone();
-    let renderer = renderer::Renderer::new(host.graphics());
+    let mut renderer = renderer::Worker::new(host.graphics(), {
+        let context = context.clone();
+        move || context.request_repaint_after(Duration::from_millis(16))
+    })?;
     let mut navigation = Navigation::default();
     let smoke = std::env::args().any(|arg| arg == "--smoke");
     let mut frames = 0;
@@ -71,10 +75,27 @@ async fn main(window: Window<'_>) -> Result<()> {
             context.request_repaint();
         }
         if frame.visible() {
-            renderer.draw(&mut frame, &navigation.view, &settings);
+            renderer.update([width, height], &navigation.view, &settings)?;
+            let output = renderer.output()?;
+            if let Some(display) = output.display {
+                display.draw(&mut frame);
+            }
+            let progress = output.status;
+            let changed = {
+                let mut state = state.borrow_mut();
+                let changed = state.controls.progress != progress;
+                state.controls.progress = progress;
+                changed
+            };
+            if changed {
+                context.request_repaint();
+            }
         }
         frame.present();
         frames += 1;
+        if smoke && frames > 1500 {
+            return Err(std::io::Error::other("progressive smoke check did not finish").into());
+        }
         if smoke {
             let mut state = state.borrow_mut();
             match frames {
@@ -84,11 +105,15 @@ async fn main(window: Window<'_>) -> Result<()> {
                 7 => state.settings.palette.set_count(palette::MAX_STOPS),
                 8 => state.settings.palette.repeat = false,
                 9 => state.view.center = Vec2::new(-0.75, 0.1),
-                10 => *state = State::default(),
+                10 => {
+                    *state = State::default();
+                    state.settings.max_iterations = 64;
+                    state.settings.quality.max_lod = 1;
+                }
                 _ => {}
             }
         }
-        if smoke && frames == 12 {
+        if smoke && frames >= 12 && renderer.output()?.complete {
             break;
         }
     }

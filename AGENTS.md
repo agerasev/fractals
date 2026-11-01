@@ -37,6 +37,14 @@ These instructions apply to the entire repository. Read applicable nested
 - Keep rendering event-driven. Request repaint when state changes after its UI
   has been drawn. Release shared-state borrows before awaiting or invoking host
   lifecycle operations that can reenter callbacks.
+- Preserve nested, centered sampling and complete-patch publication when changing
+  refinement. Keep GPU completion separate from window presentation and retain
+  the one-batch-in-flight cancellation bound. See
+  [the rendering design](docs/progressive-rendering.md); use the seeded-history
+  GPU test to verify actual reuse, not just equivalent recomputation.
+- Native presentation can block the window thread even in an async loop.
+  Keep refinement on its worker; preserve a minimum parallel batch size so
+  fixed queue overhead cannot shrink timing feedback to single-pixel work.
 - Give editable palette widgets stable IDs. In an egui grid, scope IDs per cell;
   wrapping an entire row in `push_id` creates a child UI and disrupts columns.
 

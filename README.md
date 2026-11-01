@@ -1,6 +1,6 @@
 # Fractals
 
-A minimal Mandelbrot explorer using the adjacent Wgame checkout.
+A progressively refined Mandelbrot explorer using the adjacent Wgame checkout.
 
 ```sh
 cargo run --release --locked
@@ -24,10 +24,20 @@ The shortcut is inactive while editing a text field. The panel provides:
   holds the endpoint colors outside that interval. Matching endpoint colors
   make repetition seamless. Positions are independent of max depth.
 - **Interior color:** the color of points unresolved at the iteration limit.
+- **First / Last LoD:** refinement bounds, from -4 to +3. Negative levels use
+  cells 81, 27, 9, or 3 physical pixels wide; level 0 is 1:1; levels +1, +2,
+  and +3 use 9, 81, and 729 samples per pixel. Defaults are -2 through +2.
+- **Batch budget:** a soft per-batch latency target of 1–16 ms (initially 4 ms).
+  The panel shows the current level, completed area, and last batch latency.
 
-The fragment shader evaluates one sample per physical framebuffer pixel, also
-on high-DPI displays. Wgame's egui host composites a canvas texture at the
-drawing area's physical size; there is no LoD scaling or supersampling. Escape counts use
+The first image renders at coarse resolution with nearest filtering, then
+completed patches progressively replace it up to the selected supersampling
+level. Threefold refinement keeps sampling centered and reuses previous samples.
+GPU completion drives refinement between UI frames; view and visual edits
+restart it. See [the rendering design](docs/progressive-rendering.md) and
+[earlier project references](docs/previous-projects.md).
+
+Escape counts use
 [logarithmic smoothing](https://www.mathr.co.uk/web/m-continuous-dwell.html).
 The finite iteration cap leaves unresolved points in the interior color; `f32` arithmetic
 eventually loses detail at deep zooms. Shader and input contracts live beside
@@ -42,12 +52,27 @@ matching the preview and color pickers; its contracts live in
 cargo fmt --all -- --check
 cargo test --locked
 cargo clippy --all-targets --locked -- -D warnings
-WGPU_BACKEND=vulkan timeout 120s cargo test --locked -- --ignored --nocapture
+WGPU_BACKEND=vulkan timeout 120s cargo test --locked -- --ignored --nocapture --skip progressive_benchmark
 timeout 120s cargo run --locked -- --smoke
 ```
 
-The ignored pixel tests require an adapter and fail if none is available. Mesa
-lavapipe works without a display. The twelve-frame window smoke check needs a
-display and exercises panel collapse/reopen and parameter changes; on headless
+The ignored tests require an adapter and fail if none is available. Mesa
+lavapipe works without a display. Exclude the manual benchmark with
+`--skip progressive_benchmark` when running just the pixel tests.
+The window smoke check needs a display and exercises panel collapse/reopen,
+parameter changes, cancellation, and refinement through 9 samples per pixel;
+it exits after refinement completes, with a frame-count limit. On headless
 Linux with Xvfb installed, prefix its Cargo command with
 `xvfb-run -a`.
+
+Measure refinement separately from window presentation:
+
+```sh
+WGPU_BACKEND=vulkan timeout 180s cargo test --release --locked progressive_benchmark -- --ignored --nocapture
+```
+
+The benchmark reports the adapter, time to the first coarse image and final
+image, and submission-to-completion batch latencies for several budgets and
+views. It includes CPU encoding, queue/driver overhead, and completion-worker
+scheduling; it measures neither GPU timestamps nor frame rate. Set
+`FRACTALS_TEST_IMAGE=/tmp/fractals.ppm` to export its 960×640 refined image.
