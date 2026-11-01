@@ -1,0 +1,13 @@
+[package]
+name = "fractals"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+wgame = { path = "../wgame/wgame", default-features = false, features = ["desktop"] }
+wgpu = { version = "30.0.1", default-features = false, features = ["std", "wgsl"] }
+bytemuck = "1.25.2"
+
+[dev-dependencies]
+futures = { version = "0.3.34", features = ["executor"] }
