@@ -1,0 +1,253 @@
+//! UI layout edits parameters only. Navigation runs once per content frame,
+//! after the host has routed canvas input separately from egui widgets.
+
+use crate::{
+    palette::{MAX_STOPS, Palette},
+    settings::{MAX_ITERATIONS, Settings},
+    view::View,
+};
+use wgame_egui::egui::{self, Color32};
+
+pub struct Controls {
+    pub expanded: bool,
+}
+
+impl Default for Controls {
+    fn default() -> Self {
+        Self { expanded: true }
+    }
+}
+
+impl Controls {
+    /// Call at the end of layout, when the focused widget is known. Only the
+    /// first pass has input events; later layout passes must not toggle again.
+    pub fn handle_shortcut(&mut self, context: &egui::Context) {
+        if context.current_pass_index() != 0 {
+            return;
+        }
+        let editing_text = context
+            .memory(|memory| memory.focused())
+            .is_some_and(|id| egui::TextEdit::load_state(context, id).is_some());
+        if editing_text {
+            return;
+        }
+        let toggle = context.input(|input| {
+            input.events.iter().any(|event| {
+                matches!(event, egui::Event::Key {
+                    key: egui::Key::P,
+                    pressed: true,
+                    repeat: false,
+                    modifiers,
+                    ..
+                } if !modifiers.ctrl && !modifiers.alt && !modifiers.command)
+            })
+        });
+        if toggle {
+            self.expanded = !self.expanded;
+            context.request_repaint();
+        }
+    }
+
+    pub fn show(&mut self, ui: &mut egui::Ui, view: &mut View, settings: &mut Settings) {
+        if !self.expanded {
+            return;
+        }
+        let before = (*view, settings.clone());
+        egui::Panel::left("controls")
+            .default_size(320.0)
+            .min_size(280.0)
+            .max_size(480.0)
+            .show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.heading("Mandelbrot");
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.button("Hide <").on_hover_text("Hide controls (P)").clicked() {
+                        self.expanded = false;
+                        ui.ctx().request_repaint();
+                    }
+                });
+            });
+            ui.separator();
+            egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+                rendering_controls(ui, settings);
+                ui.add_space(12.0);
+                view_controls(ui, view);
+                ui.add_space(12.0);
+                palette_editor(ui, &mut settings.palette);
+                ui.add_space(12.0);
+                ui.separator();
+                ui.small("Drag the canvas to pan. Scroll to zoom.\nP hides or shows controls.\nR / Home resets the view when the canvas is focused.");
+            });
+            });
+        if *view != before.0 || *settings != before.1 {
+            // Preview and numeric labels can precede the editor that changed
+            // their values. Refresh them once even when input immediately stops.
+            ui.ctx().request_repaint();
+        }
+    }
+}
+
+fn rendering_controls(ui: &mut egui::Ui, settings: &mut Settings) {
+    ui.strong("Rendering");
+    ui.horizontal(|ui| {
+        ui.label("Max depth")
+            .on_hover_text("Maximum iterations per pixel");
+        ui.add(
+            egui::DragValue::new(&mut settings.max_iterations)
+                .range(1..=MAX_ITERATIONS)
+                .speed(16),
+        );
+    });
+    ui.horizontal(|ui| {
+        ui.label("Interior color")
+            .on_hover_text("Points that have not escaped at the current depth");
+        ui.color_edit_button_srgb(&mut settings.interior);
+    });
+}
+
+fn view_controls(ui: &mut egui::Ui, view: &mut View) {
+    ui.strong("View");
+    let before = *view;
+    let speed = f64::from(view.vertical_span) / 500.0;
+    egui::Grid::new("coordinates")
+        .num_columns(2)
+        .show(ui, |ui| {
+            ui.label("Center · real");
+            ui.add(
+                egui::DragValue::new(&mut view.center.x)
+                    .speed(speed)
+                    .range(-1e6..=1e6)
+                    .max_decimals(9),
+            );
+            ui.end_row();
+            ui.label("Center · imaginary");
+            ui.add(
+                egui::DragValue::new(&mut view.center.y)
+                    .speed(speed)
+                    .range(-1e6..=1e6)
+                    .max_decimals(9),
+            );
+            ui.end_row();
+            ui.label("Vertical span");
+            ui.add(
+                egui::DragValue::new(&mut view.vertical_span)
+                    .speed(speed)
+                    .range(View::MIN_SPAN..=View::MAX_SPAN)
+                    .max_decimals(9),
+            );
+            ui.end_row();
+        });
+    if !view.center.is_finite() {
+        view.center = before.center;
+    }
+    if !view.vertical_span.is_finite() {
+        view.vertical_span = before.vertical_span;
+    }
+    if ui.button("Reset view").clicked() {
+        *view = View::default();
+    }
+}
+
+fn palette_editor(ui: &mut egui::Ui, palette: &mut Palette) {
+    ui.strong("Palette");
+    gradient_preview(ui, palette);
+    ui.horizontal(|ui| {
+        ui.label("Colors");
+        let mut count = palette.stops().len();
+        if ui
+            .add(egui::DragValue::new(&mut count).range(2..=MAX_STOPS))
+            .changed()
+        {
+            palette.set_count(count);
+        }
+        if ui
+            .add_enabled(count < MAX_STOPS, egui::Button::new("+ Add"))
+            .clicked()
+        {
+            palette.add();
+        }
+        if ui.button("Reset").clicked() {
+            *palette = Palette::default();
+        }
+    });
+    ui.checkbox(&mut palette.repeat, "Repeat gradient")
+        .on_hover_text(
+            "Repeat between the first and last stop; otherwise hold the endpoint colors",
+        );
+    ui.small("Positions are smooth iteration steps.");
+    let mut remove = None;
+    egui::Grid::new("palette-stops")
+        .num_columns(3)
+        .striped(true)
+        .show(ui, |ui| {
+            ui.label("Step");
+            ui.label("Color");
+            ui.label("");
+            ui.end_row();
+            for index in 0..palette.stops().len() {
+                let stop = palette.stops()[index];
+                let mut position = stop.position;
+                let mut color = stop.color;
+                ui.push_id((stop.id, "position"), |ui| {
+                    ui.add(
+                        egui::DragValue::new(&mut position)
+                            .range(palette.position_range(index))
+                            .speed(0.1)
+                            .max_decimals(2),
+                    )
+                    .on_hover_text("Positions stay ordered; equal positions create a hard edge");
+                });
+                ui.push_id((stop.id, "color"), |ui| {
+                    ui.color_edit_button_srgb(&mut color)
+                });
+                if ui
+                    .push_id((stop.id, "remove"), |ui| {
+                        ui.add_enabled(palette.stops().len() > 2, egui::Button::new("Remove"))
+                            .clicked()
+                    })
+                    .inner
+                {
+                    remove = Some(index);
+                }
+                palette.edit(index, position, color);
+                ui.end_row();
+            }
+        });
+    if let Some(index) = remove {
+        palette.remove(index);
+    }
+}
+
+fn gradient_preview(ui: &mut egui::Ui, palette: &Palette) {
+    let (rect, _) =
+        ui.allocate_exact_size(egui::vec2(ui.available_width(), 28.0), egui::Sense::hover());
+    let first = palette.stops()[0].position;
+    let last = palette.stops()[palette.stops().len() - 1].position;
+    // Sampling also displays equal-position stops and degenerate ranges without
+    // dividing by a zero-width gradient segment.
+    let mut mesh = egui::Mesh::default();
+    for index in 0..=128 {
+        let t = index as f32 / 128.0;
+        let [r, g, b] = palette
+            .sample_clamped(first + t * (last - first))
+            .map(|c| (255.0 * c).round() as u8);
+        let x = egui::lerp(rect.x_range(), t);
+        mesh.colored_vertex(egui::pos2(x, rect.top()), Color32::from_rgb(r, g, b));
+        mesh.colored_vertex(egui::pos2(x, rect.bottom()), Color32::from_rgb(r, g, b));
+        if index > 0 {
+            let i = index * 2;
+            mesh.add_triangle(i - 2, i - 1, i);
+            mesh.add_triangle(i, i - 1, i + 1);
+        }
+    }
+    ui.painter().add(egui::Shape::mesh(mesh));
+    ui.horizontal(|ui| {
+        ui.small(format!("{first}"));
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.small(format!("{last}"));
+        });
+    });
+}
+
+#[cfg(test)]
+mod tests;

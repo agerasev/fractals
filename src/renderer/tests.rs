@@ -1,5 +1,5 @@
 use super::*;
-use std::{f64::consts::TAU, time::Duration};
+use std::time::Duration;
 use wgame::{gfx::Offscreen, glam::Vec4};
 
 fn graphics() -> Graphics {
@@ -84,17 +84,18 @@ fn pixels(target: &mut Offscreen) -> Vec<[u8; 4]> {
 // An f64 oracle checks GPU coordinates, iteration indexing, logarithms, and
 // palette values. Comparisons avoid long chaotic orbits where f32 legitimately
 // disagrees; known interior points are checked separately.
-fn reference(cx: f64, cy: f64) -> Option<[u8; 4]> {
+fn reference(cx: f64, cy: f64, settings: &Settings) -> Option<[u8; 4]> {
     let (mut x, mut y) = (0.0, 0.0);
     for n in 1..=24 {
         (x, y) = (x * x - y * y + cx, 2.0 * x * y + cy);
         let radius = x.hypot(y);
         if radius > 256.0 {
             let smooth = n as f64 + 1.0 - radius.ln().log2();
-            let channel = |offset: f64| {
-                ((0.5 + 0.5 * (TAU * (smooth / 48.0 + offset)).cos()) * 255.0).round() as u8
-            };
-            return Some([channel(0.55), channel(0.35), channel(0.15), 255]);
+            let [r, g, b] = settings
+                .palette
+                .sample(smooth as f32)
+                .map(|c| (255.0 * c).round() as u8);
+            return Some([r, g, b, 255]);
         }
     }
     None
@@ -105,13 +106,14 @@ fn reference(cx: f64, cy: f64) -> Option<[u8; 4]> {
 fn physical_pixel_centers_match_smooth_f64_reference() {
     let graphics = graphics();
     let renderer = Renderer::new(&graphics);
+    let settings = Settings::default();
     let view = View {
         center: Vec2::new(-0.45, 0.2),
         vertical_span: 3.0,
     };
     for (width, height) in [(73, 51), (51, 73), (146, 102)] {
         let mut target = Offscreen::new(&graphics, (width, height));
-        renderer.draw(&mut target, &view);
+        renderer.draw(&mut target, &view, &settings);
         let actual = pixels(&mut target);
         assert!(
             actual.iter().all(|p| p[3] == 255),
@@ -126,7 +128,7 @@ fn physical_pixel_centers_match_smooth_f64_reference() {
                     f64::from(view.center.y)
                         - (f64::from(y) + 0.5 - f64::from(height) * 0.5) * step,
                 );
-                if let Some(expected) = reference(c.0, c.1) {
+                if let Some(expected) = reference(c.0, c.1, &settings) {
                     let pixel = actual[(y * width + x) as usize];
                     assert!(
                         pixel
@@ -149,13 +151,14 @@ fn physical_pixel_centers_match_smooth_f64_reference() {
                 center,
                 vertical_span: 3.0,
             },
+            &settings,
         );
         assert_eq!(pixels(&mut target), [[0, 0, 0, 255]]);
     }
 
     if let Some(path) = std::env::var_os("FRACTALS_TEST_IMAGE") {
         let mut target = Offscreen::new(&graphics, (960, 640));
-        renderer.draw(&mut target, &View::default());
+        renderer.draw(&mut target, &View::default(), &settings);
         let mut image = b"P6\n960 640\n255\n".to_vec();
         for pixel in pixels(&mut target) {
             image.extend_from_slice(&pixel[..3]);
@@ -171,11 +174,15 @@ fn borrowed_viewport_preserves_surroundings_and_local_coordinates() {
     let renderer = Renderer::new(&graphics);
     let view = View::default();
     let mut standalone = Offscreen::new(&graphics, (37, 23));
-    renderer.draw(&mut standalone, &view);
+    renderer.draw(&mut standalone, &view, &Settings::default());
     let expected = pixels(&mut standalone);
     let mut target = Offscreen::new(&graphics, (64, 48));
     target.clear(Vec4::new(1.0, 0.0, 1.0, 1.0));
-    renderer.draw(&mut target.viewport((7, 11), (37, 23)).unwrap(), &view);
+    renderer.draw(
+        &mut target.viewport((7, 11), (37, 23)).unwrap(),
+        &view,
+        &Settings::default(),
+    );
     let actual = pixels(&mut target);
     for y in 0..48 {
         for x in 0..64 {
@@ -187,4 +194,49 @@ fn borrowed_viewport_preserves_surroundings_and_local_coordinates() {
             assert_eq!(actual[y * 64 + x], expected, "pixel ({x}, {y})");
         }
     }
+}
+
+#[test]
+#[ignore = "requires a GPU adapter; run with --ignored"]
+fn depth_palette_and_interior_edits_update_existing_renderer() {
+    let graphics = graphics();
+    let renderer = Renderer::new(&graphics);
+    let mut target = Offscreen::new(&graphics, (1, 1));
+    let view = View {
+        center: Vec2::ONE,
+        vertical_span: 3.0,
+    };
+    let mut settings = Settings {
+        max_iterations: 1,
+        interior: [12, 34, 56],
+        ..Default::default()
+    };
+    renderer.draw(&mut target, &view, &settings);
+    assert_eq!(pixels(&mut target), [[12, 34, 56, 255]]);
+    settings.max_iterations = 512;
+    settings.palette.set_count(2);
+    settings.palette.repeat = false;
+    settings.palette.edit(0, 0.0, [255, 0, 0]);
+    settings.palette.edit(1, 10.0, [0, 0, 255]);
+    for repeat in [false, true] {
+        settings.palette.repeat = repeat;
+        settings
+            .palette
+            .edit(1, if repeat { 1.0 } else { 10.0 }, [0, 0, 255]);
+        renderer.draw(&mut target, &view, &settings);
+        let actual = pixels(&mut target)[0];
+        let expected = reference(1.0, 1.0, &settings).unwrap();
+        assert!(
+            actual
+                .into_iter()
+                .zip(expected)
+                .all(|(a, b)| a.abs_diff(b) <= 2),
+            "{actual:?} != {expected:?}"
+        );
+    }
+    // All stops coincide: the last color wins, even with repeat enabled.
+    settings.palette.edit(1, 0.0, [0, 0, 255]);
+    settings.palette.set_count(MAX_STOPS);
+    renderer.draw(&mut target, &view, &settings);
+    assert_eq!(pixels(&mut target), [[0, 0, 255, 255]]);
 }

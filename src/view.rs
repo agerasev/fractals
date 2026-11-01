@@ -23,6 +23,9 @@ impl Default for View {
 }
 
 impl View {
+    pub const MIN_SPAN: f32 = 1e-6;
+    pub const MAX_SPAN: f32 = 8.0;
+
     pub fn units_per_pixel(&self, size: Vec2) -> f32 {
         self.vertical_span / size.y
     }
@@ -40,7 +43,7 @@ impl View {
         // Bound exponentiation and span to keep repeated scrolling finite. The
         // lower bound is a navigation guard, not a guarantee of f32 accuracy.
         let factor = (-scroll * 0.005).clamp(-2.0, 2.0).exp();
-        self.vertical_span = (self.vertical_span * factor).clamp(1e-6, 8.0);
+        self.vertical_span = (self.vertical_span * factor).clamp(Self::MIN_SPAN, Self::MAX_SPAN);
         self.center += anchor - self.point_at(position, size);
     }
 }

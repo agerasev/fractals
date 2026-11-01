@@ -1,13 +1,19 @@
 //! One fullscreen triangle shades the target directly, with one f32 Mandelbrot
 //! sample at each physical pixel center. There is no resolution scaling,
-//! multisampling, accumulation, or intermediate image. The fixed iteration cap,
-//! escape radius, and palette live in `mandelbrot.wgsl`.
+//! multisampling, or accumulation. The egui host composites a canvas texture
+//! sized to the physical drawing area. View and rendering settings share a
+//! uniform buffer; palette colors interpolate in sRGB to match the UI preview.
 //!
-//! Points that have not escaped at the cap are black; this is not proof of set
-//! membership. Deep zooms eventually lose detail to f32 roundoff. Each renderer
-//! owns one parameter buffer: submit a draw before updating it for another view.
+//! Points that have not escaped at the cap use the configured interior color;
+//! this is not proof of set membership. Deep zooms eventually lose detail to f32
+//! roundoff. Each renderer owns one parameter buffer: submit a draw before
+//! updating it for another view.
 
-use crate::view::View;
+use crate::{
+    palette::MAX_STOPS,
+    settings::{MAX_ITERATIONS, Settings},
+    view::View,
+};
 use wgame::{
     gfx::{Graphics, Target},
     glam::Vec2,
@@ -24,7 +30,7 @@ impl Renderer {
         let device = graphics.device();
         let parameters = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("Mandelbrot view"),
-            size: 32,
+            size: ((4 + MAX_STOPS) * 16) as u64,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -36,7 +42,7 @@ impl Renderer {
                 ty: wgpu::BindingType::Buffer {
                     ty: wgpu::BufferBindingType::Uniform,
                     has_dynamic_offset: false,
-                    min_binding_size: wgpu::BufferSize::new(32),
+                    min_binding_size: wgpu::BufferSize::new(((4 + MAX_STOPS) * 16) as u64),
                 },
                 count: None,
             }],
@@ -51,7 +57,13 @@ impl Renderer {
         });
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("Mandelbrot"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("mandelbrot.wgsl").into()),
+            source: wgpu::ShaderSource::Wgsl(
+                format!(
+                    "const MAX_STOPS: u32 = {MAX_STOPS}u;\n{}",
+                    include_str!("mandelbrot.wgsl")
+                )
+                .into(),
+            ),
         });
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("Mandelbrot"),
@@ -90,20 +102,30 @@ impl Renderer {
         }
     }
 
-    pub fn draw(&self, target: &mut impl Target, view: &View) {
+    pub fn draw(&self, target: &mut impl Target, view: &View, settings: &Settings) {
         let (width, height) = target.size();
         let (x, y) = target.origin();
-        // Two vec4<f32> fields, matching the WGSL uniform's 16-byte alignment.
-        let parameters = [
+        // Every row is one vec4<f32>, including the palette's RGB/step rows.
+        let mut parameters = [[0.0_f32; 4]; 4 + MAX_STOPS];
+        parameters[0] = [
             view.center.x,
             view.center.y,
             view.units_per_pixel(Vec2::new(width as f32, height as f32)),
             0.0,
-            x as f32,
-            y as f32,
-            width as f32,
-            height as f32,
         ];
+        parameters[1] = [x as f32, y as f32, width as f32, height as f32];
+        parameters[2] = [
+            settings.max_iterations.clamp(1, MAX_ITERATIONS) as f32,
+            settings.palette.stops().len() as f32,
+            u8::from(settings.palette.repeat) as f32,
+            0.0,
+        ];
+        let [r, g, b] = settings.interior.map(|c| f32::from(c) / 255.0);
+        parameters[3] = [r, g, b, 1.0];
+        for (dst, stop) in parameters[4..].iter_mut().zip(settings.palette.stops()) {
+            let [r, g, b] = stop.color.map(|c| f32::from(c) / 255.0);
+            *dst = [r, g, b, stop.position];
+        }
         target
             .state()
             .queue()
