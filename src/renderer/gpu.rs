@@ -259,12 +259,8 @@ impl Gpu {
         } = work;
         let images = self.images.as_ref().expect("resize precedes rendering");
         let mut parameters = [[0.0_f32; 4]; ROWS];
-        parameters[0] = [
-            view.center.x,
-            view.center.y,
-            view.vertical_span / images.size[1] as f32,
-            0.0,
-        ];
+        let [cx, cy, scale] = view.preview_f32(images.size[1]);
+        parameters[0] = [cx, cy, scale, 0.0];
         parameters[1] = [
             images.size[0] as f32,
             images.size[1] as f32,

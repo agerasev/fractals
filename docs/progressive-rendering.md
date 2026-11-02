@@ -64,5 +64,6 @@ The implementation and GPU submission contracts live in
 [gpu.rs](../src/renderer/gpu.rs).
 [Verification commands](../README.md#verification) cover centered coordinates,
 actual reuse of seeded samples, partial publication, cancellation, and CPU/GPU
-color agreement. Arithmetic remains `f32`; supersampling does not extend zoom
+color agreement. Shader arithmetic remains `f32`, although the
+[CPU camera and reference builder](deep-zoom.md) use Dashu. Supersampling does not extend zoom
 precision or prove membership of points unresolved at the iteration cap.

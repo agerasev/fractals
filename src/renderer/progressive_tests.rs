@@ -10,10 +10,7 @@ fn worker_finishes_without_ui_frames_coalesces_edits_and_stops_on_drop() {
         let _ = send.send(());
     })
     .unwrap();
-    let view = View {
-        center: Vec2::ZERO,
-        vertical_span: 0.001,
-    };
+    let view = View::parse(["0", "0"], "0.001", 1, 1).unwrap();
     let mut settings = Settings {
         interior: [0, 255, 0],
         ..Default::default()
@@ -70,10 +67,7 @@ fn wait(graphics: &Graphics, submission: wgpu::SubmissionIndex) {
 fn inherited_samples_are_loaded_instead_of_recomputed() {
     let graphics = graphics();
     let mut gpu = gpu::Gpu::new(&graphics);
-    let view = View {
-        center: Vec2::ZERO,
-        vertical_span: 0.001,
-    };
+    let view = View::parse(["0", "0"], "0.001", 1, 1).unwrap();
     let settings = Settings::default();
     for (size, old_lod, new_lod, red) in [
         ([3, 3], -1, 0, 255),
@@ -150,10 +144,7 @@ fn progressive_supersampling_matches_direct_sampling_and_linear_color_reference(
     let graphics = graphics();
     let mut renderer = Renderer::new(&graphics, || {}).unwrap();
     let size = [23, 17];
-    let view = View {
-        center: Vec2::new(1.2, 0.9),
-        vertical_span: 0.5,
-    };
+    let view = View::parse(["1.2", "0.9"], "0.5", 1, 1).unwrap();
     let mut settings = Settings::default();
     settings.palette.set_count(2);
     settings.palette.edit(0, 0.0, [255, 0, 0]);
@@ -196,10 +187,10 @@ fn progressive_supersampling_matches_direct_sampling_and_linear_color_reference(
                 for a in 0..9 {
                     let dx = f64::from(x) + (f64::from(a) + 0.5) / 9.0 - f64::from(size[0]) / 2.0;
                     let dy = f64::from(y) + (f64::from(b) + 0.5) / 9.0 - f64::from(size[1]) / 2.0;
-                    let scale = f64::from(view.vertical_span) / f64::from(size[1]);
+                    let scale = view.vertical_span().to_f64().value() / f64::from(size[1]);
                     let c = reference(
-                        f64::from(view.center.x) + dx * scale,
-                        f64::from(view.center.y) - dy * scale,
+                        view.center().re.to_f64().value() + dx * scale,
+                        view.center().im.to_f64().value() - dy * scale,
                         &settings,
                     )
                     .unwrap();
@@ -226,10 +217,7 @@ fn progressive_supersampling_matches_direct_sampling_and_linear_color_reference(
 fn coarse_grids_crop_without_stretching_or_shifting_pixel_centers() {
     let graphics = graphics();
     let mut renderer = Renderer::new(&graphics, || {}).unwrap();
-    let view = View {
-        center: Vec2::new(1.2, 0.9),
-        vertical_span: 0.5,
-    };
+    let view = View::parse(["1.2", "0.9"], "0.5", 1, 1).unwrap();
     let mut settings = Settings::default();
     for size in [[73, 51], [74, 52], [2, 1]] {
         for lod in [-2, -1] {
@@ -249,10 +237,10 @@ fn coarse_grids_crop_without_stretching_or_shifting_pixel_centers() {
                         origin + (((p - origin) / spacing).floor() + 0.5) * spacing
                             - f64::from(size[axis]) / 2.0
                     });
-                    let scale = f64::from(view.vertical_span) / f64::from(size[1]);
+                    let scale = view.vertical_span().to_f64().value() / f64::from(size[1]);
                     if let Some(expected) = reference(
-                        f64::from(view.center.x) + point[0] * scale,
-                        f64::from(view.center.y) - point[1] * scale,
+                        view.center().re.to_f64().value() + point[0] * scale,
+                        view.center().im.to_f64().value() - point[1] * scale,
                         &settings,
                     ) {
                         assert!(
@@ -274,10 +262,7 @@ fn stale_work_cannot_publish_and_budget_edits_preserve_the_revision() {
     let graphics = graphics();
     let mut renderer = Renderer::new(&graphics, || {}).unwrap();
     let size = [65, 33];
-    let view = View {
-        center: Vec2::ZERO,
-        vertical_span: 0.001,
-    };
+    let view = View::parse(["0", "0"], "0.001", 1, 1).unwrap();
     let mut settings = Settings {
         interior: [0, 255, 0],
         ..Default::default()
@@ -317,10 +302,7 @@ fn stale_work_cannot_publish_and_budget_edits_preserve_the_revision() {
 fn completed_patches_replace_the_previous_level_before_the_whole_level_finishes() {
     let graphics = graphics();
     let size = [259, 131];
-    let view = View {
-        center: Vec2::new(1.2, 0.9),
-        vertical_span: 0.5,
-    };
+    let view = View::parse(["1.2", "0.9"], "0.5", 1, 1).unwrap();
     let mut settings = Settings::default();
     // Every tile contains high-frequency exterior color, so the first
     // published patch differs visibly without waiting for boundary tiles.

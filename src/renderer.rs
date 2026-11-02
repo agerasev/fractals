@@ -94,7 +94,7 @@ impl Renderer {
             self.budget = Budget::new(settings.max_iterations.clamp(1, MAX_ITERATIONS));
             self.snapshot = Some(Snapshot {
                 size,
-                view: *view,
+                view: view.clone(),
                 settings: settings.clone(),
             });
         }
@@ -167,7 +167,11 @@ impl Renderer {
     /// independently of content frames, on the renderer's owning thread.
     pub fn advance(&mut self) -> io::Result<()> {
         if let Some(snapshot) = &self.snapshot {
-            let (size, view, settings) = (snapshot.size, snapshot.view, snapshot.settings.clone());
+            let (size, view, settings) = (
+                snapshot.size,
+                snapshot.view.clone(),
+                snapshot.settings.clone(),
+            );
             self.update(size, &view, &settings)?;
         }
         Ok(())

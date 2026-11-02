@@ -109,7 +109,7 @@ impl Worker {
     pub fn update(&mut self, size: [u32; 2], view: &View, settings: &Settings) -> io::Result<()> {
         let input = Input {
             size,
-            view: *view,
+            view: view.clone(),
             settings: settings.clone(),
         };
         if self.input.as_ref() != Some(&input) {

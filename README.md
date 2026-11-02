@@ -16,7 +16,8 @@ collapse it. When hidden, the panel draws nothing and the canvas fills the windo
 The shortcut is inactive while editing a text field. The panel provides:
 
 - **Max depth:** the iteration limit, from 1 to 16,384 (initially 512).
-- **View:** editable real/imaginary center coordinates and vertical span.
+- **View:** Dashu real/imaginary center coordinates and vertical span. Enter
+  decimal/scientific notation and press Enter or leave the field to apply it.
 - **Palette:** 2–32 colors, a gradient preview, color pickers, and editable
   positions in smooth iteration steps. Add/remove stops individually or edit
   the color count. Positions remain ordered; equal positions create hard edges.
@@ -40,7 +41,9 @@ restart it. See [the rendering design](docs/progressive-rendering.md) and
 Escape counts use
 [logarithmic smoothing](https://www.mathr.co.uk/web/m-continuous-dwell.html).
 The finite iteration cap leaves unresolved points in the interior color; `f32` arithmetic
-eventually loses detail at deep zooms. Shader and input contracts live beside
+eventually loses detail at deep zooms. The camera now retains arbitrary-precision
+coordinates, but GPU perturbation is not connected yet. See
+[the numerical core and native/browser benchmarks](docs/deep-zoom.md). Shader and input contracts live beside
 their implementations in [`src/renderer.rs`](src/renderer.rs) and
 [`src/view.rs`](src/view.rs). Gradient interpolation uses sRGB channel values,
 matching the preview and color pickers; its contracts live in
@@ -52,6 +55,8 @@ matching the preview and color pickers; its contracts live in
 cargo fmt --all -- --check
 cargo test --locked
 cargo clippy --all-targets --locked -- -D warnings
+cargo test --no-default-features --features benchmark --locked
+cargo clippy --no-default-features --features benchmark --all-targets --locked -- -D warnings
 WGPU_BACKEND=vulkan timeout 120s cargo test --locked -- --ignored --nocapture --skip progressive_benchmark
 timeout 120s cargo run --locked -- --smoke
 ```
@@ -61,7 +66,7 @@ lavapipe works without a display. Exclude the manual benchmark with
 `--skip progressive_benchmark` when running just the pixel tests.
 The window smoke check needs a display and exercises panel collapse/reopen,
 parameter changes, cancellation, and refinement through 9 samples per pixel;
-it exits after refinement completes, with a frame-count limit. On headless
+it exits after refinement completes, with a 60-second completion deadline. On headless
 Linux with Xvfb installed, prefix its Cargo command with
 `xvfb-run -a`.
 
@@ -76,3 +81,8 @@ image, and submission-to-completion batch latencies for several budgets and
 views. It includes CPU encoding, queue/driver overhead, and completion-worker
 scheduling; it measures neither GPU timestamps nor frame rate. Set
 `FRACTALS_TEST_IMAGE=/tmp/fractals.ppm` to export its 960×640 refined image.
+
+The numerical library also builds without desktop/GPU dependencies. Follow
+[the reference-orbit benchmark instructions](docs/deep-zoom.md#reproducible-cpu-benchmarks)
+for release native and actual browser/Wasm measurements. The browser harness is
+separate from the desktop graphical application.

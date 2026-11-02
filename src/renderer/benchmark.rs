@@ -33,10 +33,7 @@ fn progressive_benchmark() {
             ..Default::default()
         };
         let view = if scene == "interior" {
-            View {
-                center: wgame::glam::Vec2::ZERO,
-                vertical_span: 0.001,
-            }
+            View::parse(["0", "0"], "0.001", 1, 1).unwrap()
         } else {
             View::default()
         };

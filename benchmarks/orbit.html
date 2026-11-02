@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Fractals · reference orbit benchmark</title>
+  <link data-trunk rel="rust" href="../Cargo.toml" data-bin="orbit-web" data-wasm-opt="0">
+  <script data-trunk src="orbit.js" defer></script>
+  <style>
+    body { font: 16px system-ui, sans-serif; margin: 2rem auto; padding: 0 1rem; max-width: 76rem; color: #e2e8f0; background: #111827; }
+    button, input { font: inherit; padding: .4rem .7rem; margin: .25rem; }
+    table { border-collapse: collapse; font-variant-numeric: tabular-nums; }
+    th, td { text-align: right; border-bottom: 1px solid #374151; padding: .5rem; }
+    th:first-child, td:first-child { text-align: left; }
+    pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+    #heartbeat { display: inline-block; width: .8rem; height: .8rem; border-radius: 50%; background: #38bdf8; }
+  </style>
+</head>
+<body>
+  <h1>Reference orbit benchmark</h1>
+  <p>The same Dashu implementation as the native benchmark, running on the browser's main thread in 2 ms slices. Each slice yields to another browser task. One warm-up and three measured runs per case.</p>
+  <button id="run" disabled>Run benchmark</button><button id="cancel" disabled>Cancel</button>
+  <label>Responsiveness check <input placeholder="Type while running"></label>
+  <span id="heartbeat"></span>
+  <p id="status">Loading Wasm…</p>
+  <p id="frames"></p>
+  <table><thead><tr><th>Scene</th><th>Bits</th><th>Iterations</th><th>Active ms</th><th>Wall ms</th><th>Slice p95 ms</th><th>Max ms</th></tr></thead><tbody id="results"></tbody></table>
+  <details><summary>Raw results (JSON)</summary><pre id="raw"></pre></details>
+</body>
+</html>

@@ -215,3 +215,83 @@ fn p_works_with_canvas_focus_but_does_not_interrupt_text_entry() {
         assert_eq!(text, if text_entry { "p" } else { "" });
     }
 }
+
+#[test]
+fn decimal_coordinate_entry_commits_on_enter_and_rejects_invalid_span() {
+    let context = egui::Context::default();
+    let mut controls = Controls::default();
+    let mut view = View::default();
+    let mut settings = Settings::default();
+    let original_center = view.center().clone();
+    for text in ["1e-100", "0", "-1"] {
+        layout(&context, &mut controls, &mut view, &mut settings, vec![]);
+        let output = layout(&context, &mut controls, &mut view, &mut settings, vec![]);
+        let contents = &controls.view_editor.fields[2];
+        let position = output
+            .shapes
+            .iter()
+            .find_map(|shape| match &shape.shape {
+                egui::Shape::Text(shape) if shape.galley.text() == contents => {
+                    Some(shape.pos + egui::vec2(5.0, 5.0))
+                }
+                _ => None,
+            })
+            .expect("span text must be visible");
+        for pressed in [true, false] {
+            layout(
+                &context,
+                &mut controls,
+                &mut view,
+                &mut settings,
+                pointer_events(position, pressed),
+            );
+        }
+        let before = view.clone();
+        layout(
+            &context,
+            &mut controls,
+            &mut view,
+            &mut settings,
+            vec![
+                egui::Event::Key {
+                    key: egui::Key::A,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers: egui::Modifiers {
+                        ctrl: true,
+                        command: true,
+                        ..Default::default()
+                    },
+                },
+                egui::Event::Text(text.into()),
+            ],
+        );
+        assert_eq!(view, before, "typing must not apply an incomplete decimal");
+        layout(
+            &context,
+            &mut controls,
+            &mut view,
+            &mut settings,
+            vec![egui::Event::Key {
+                key: egui::Key::Enter,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::default(),
+            }],
+        );
+        assert_eq!(view.center(), &original_center);
+        if text == "1e-100" {
+            assert_eq!(
+                view.vertical_span(),
+                &fractals::camera::parse_decimal(text, 128).unwrap()
+            );
+            assert!(view.precision() >= 384);
+            assert!(controls.view_editor.error.is_none());
+        } else {
+            assert_eq!(view, before);
+            assert!(controls.view_editor.error.is_some());
+        }
+    }
+}

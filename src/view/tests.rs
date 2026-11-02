@@ -1,5 +1,15 @@
 use super::*;
 
+fn point(view: &View, position: Vec2, size: Vec2) -> Vec2 {
+    let point = view
+        .point_at(
+            position.as_dvec2().to_array(),
+            [size.x as u32, size.y as u32],
+        )
+        .unwrap();
+    Vec2::new(point.re.to_f32().value(), point.im.to_f32().value())
+}
+
 fn input(events: Vec<Event>) -> CanvasInput {
     let mut input = CanvasInput::default();
     input.events = events;
@@ -11,7 +21,7 @@ fn zoom_preserves_cursor_anchor_at_high_dpi() {
     let mut navigation = Navigation::default();
     let size = Vec2::new(1600.0, 1200.0);
     let pointer = Vec2::new(230.0, 170.0);
-    let before = navigation.view.point_at(pointer * 2.0, size);
+    let before = point(&navigation.view, pointer * 2.0, size);
     navigation.update(
         &input(vec![
             Event::Moved(pointer),
@@ -20,8 +30,8 @@ fn zoom_preserves_cursor_anchor_at_high_dpi() {
         size,
         2.0,
     );
-    assert!(navigation.view.vertical_span < View::default().vertical_span);
-    assert!(before.abs_diff_eq(navigation.view.point_at(pointer * 2.0, size), 1e-6));
+    assert!(navigation.view.vertical_span() < View::default().vertical_span());
+    assert!(before.abs_diff_eq(point(&navigation.view, pointer * 2.0, size), 1e-6));
 }
 
 #[test]
@@ -30,7 +40,7 @@ fn drag_follows_pointer_and_cancellation_ends_capture() {
     let size = Vec2::new(1600.0, 1200.0);
     let start = Vec2::new(200.0, 150.0);
     let end = start + Vec2::new(40.0, 20.0);
-    let anchor = navigation.view.point_at(start * 2.0, size);
+    let anchor = point(&navigation.view, start * 2.0, size);
     navigation.update(
         &input(vec![
             Event::Button {
@@ -43,8 +53,8 @@ fn drag_follows_pointer_and_cancellation_ends_capture() {
         size,
         2.0,
     );
-    assert!(anchor.abs_diff_eq(navigation.view.point_at(end * 2.0, size), 1e-6));
-    let view = navigation.view;
+    assert!(anchor.abs_diff_eq(point(&navigation.view, end * 2.0, size), 1e-6));
+    let view = navigation.view.clone();
     navigation.update(
         &input(vec![Event::Cancelled, Event::Moved(Vec2::ZERO)]),
         size,
@@ -58,15 +68,12 @@ fn resize_preserves_aspect_and_reset_restores_initial_view() {
     let mut navigation = Navigation::default();
     for size in [Vec2::new(800.0, 600.0), Vec2::new(600.0, 800.0)] {
         let center = size * 0.5;
-        assert_eq!(
-            navigation.view.point_at(center, size),
-            navigation.view.center
-        );
-        let dx = navigation.view.point_at(center + Vec2::X, size) - navigation.view.center;
-        let dy = navigation.view.point_at(center + Vec2::Y, size) - navigation.view.center;
+        assert_eq!(point(&navigation.view, center, size), Vec2::new(-0.5, 0.0));
+        let dx = point(&navigation.view, center + Vec2::X, size) - Vec2::new(-0.5, 0.0);
+        let dy = point(&navigation.view, center + Vec2::Y, size) - Vec2::new(-0.5, 0.0);
         assert!((dx.x + dy.y).abs() < 1e-6);
     }
-    navigation.view.center = Vec2::ONE;
+    navigation.view = View::parse(["1", "1"], "3", 800, 1).unwrap();
     navigation.update(
         &input(vec![Event::Key {
             key: Key::Character('r'),

@@ -3,12 +3,39 @@ name = "fractals"
 version = "0.1.0"
 edition = "2024"
 publish = false
+default-run = "fractals"
+
+[[bin]]
+name = "fractals"
+path = "src/main.rs"
+required-features = ["desktop"]
+
+[[bin]]
+name = "orbit-bench"
+path = "src/bin/orbit-bench.rs"
+required-features = ["benchmark"]
+
+[[bin]]
+name = "orbit-web"
+path = "src/bin/orbit-web.rs"
+required-features = ["benchmark"]
+
+[features]
+default = ["desktop"]
+desktop = ["dep:wgame", "dep:wgame-egui", "dep:wgpu", "dep:bytemuck"]
+benchmark = ["dep:serde", "dep:serde_json", "dep:wasm-bindgen"]
 
 [dependencies]
-wgame = { path = "../wgame/wgame", default-features = false, features = ["desktop"] }
-wgame-egui = { path = "../wgame/wgame-egui" }
-wgpu = { version = "30.0.1", default-features = false, features = ["std", "wgsl"] }
-bytemuck = "1.25.2"
+wgame = { path = "../wgame/wgame", default-features = false, features = ["desktop"], optional = true }
+wgame-egui = { path = "../wgame/wgame-egui", optional = true }
+wgpu = { version = "30.0.1", default-features = false, features = ["std", "wgsl"], optional = true }
+bytemuck = { version = "1.25.2", optional = true }
+dashu-float = { version = "0.6.2", default-features = false, features = ["std"] }
+thiserror = "2.0"
+web-time = "1.1"
+serde = { version = "1.0", features = ["derive"], optional = true }
+serde_json = { version = "1.0", optional = true }
+wasm-bindgen = { version = "0.2", optional = true }
 
 [dev-dependencies]
 futures = { version = "0.3.34", features = ["executor"] }

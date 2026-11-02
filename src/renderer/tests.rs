@@ -1,10 +1,7 @@
 use super::*;
 use crate::palette::MAX_STOPS;
 use std::time::Duration;
-use wgame::{
-    gfx::Offscreen,
-    glam::{Vec2, Vec4},
-};
+use wgame::{gfx::Offscreen, glam::Vec4};
 
 pub(super) fn graphics() -> Graphics {
     futures::executor::block_on(async {
@@ -132,10 +129,7 @@ fn physical_pixel_centers_match_smooth_f64_reference() {
     let graphics = graphics();
     let mut renderer = Renderer::new(&graphics, || {}).unwrap();
     let settings = Settings::default();
-    let view = View {
-        center: Vec2::new(-0.45, 0.2),
-        vertical_span: 3.0,
-    };
+    let view = View::parse(["-0.45", "0.2"], "3.0", 1, 1).unwrap();
     for (width, height) in [(73, 51), (51, 73), (146, 102)] {
         let mut target = Offscreen::new(&graphics, (width, height));
         render(&mut renderer, &mut target, &view, &settings);
@@ -144,13 +138,14 @@ fn physical_pixel_centers_match_smooth_f64_reference() {
             actual.iter().all(|p| p[3] == 255),
             "entire target must be covered"
         );
-        let step = f64::from(view.vertical_span) / f64::from(height);
+        let step = view.vertical_span().to_f64().value() / f64::from(height);
         let mut checked = 0;
         for y in 0..height {
             for x in 0..width {
                 let c = (
-                    f64::from(view.center.x) + (f64::from(x) + 0.5 - f64::from(width) * 0.5) * step,
-                    f64::from(view.center.y)
+                    view.center().re.to_f64().value()
+                        + (f64::from(x) + 0.5 - f64::from(width) * 0.5) * step,
+                    view.center().im.to_f64().value()
                         - (f64::from(y) + 0.5 - f64::from(height) * 0.5) * step,
                 );
                 if let Some(expected) = reference(c.0, c.1, &settings) {
@@ -168,15 +163,12 @@ fn physical_pixel_centers_match_smooth_f64_reference() {
         }
         assert!(checked > (width * height / 2) as usize);
     }
-    for center in [Vec2::ZERO, Vec2::new(-1.0, 0.0)] {
+    for center in [["0", "0"], ["-1", "0"]] {
         let mut target = Offscreen::new(&graphics, (1, 1));
         render(
             &mut renderer,
             &mut target,
-            &View {
-                center,
-                vertical_span: 3.0,
-            },
+            &View::parse(center, "3", 1, 1).unwrap(),
             &settings,
         );
         assert_eq!(pixels(&mut target), [[0, 0, 0, 255]]);
@@ -229,10 +221,7 @@ fn depth_palette_and_interior_edits_update_existing_renderer() {
     let graphics = graphics();
     let mut renderer = Renderer::new(&graphics, || {}).unwrap();
     let mut target = Offscreen::new(&graphics, (1, 1));
-    let view = View {
-        center: Vec2::ONE,
-        vertical_span: 3.0,
-    };
+    let view = View::parse(["1", "1"], "3.0", 1, 1).unwrap();
     let mut settings = Settings {
         max_iterations: 1,
         interior: [12, 34, 56],

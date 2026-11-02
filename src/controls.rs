@@ -11,6 +11,8 @@ use wgame_egui::egui::{self, Color32};
 pub struct Controls {
     pub expanded: bool,
     pub progress: String,
+    pub canvas_height: u32,
+    view_editor: ViewEditor,
 }
 
 impl Default for Controls {
@@ -18,6 +20,8 @@ impl Default for Controls {
         Self {
             expanded: true,
             progress: String::new(),
+            canvas_height: 800,
+            view_editor: ViewEditor::default(),
         }
     }
 }
@@ -56,7 +60,7 @@ impl Controls {
         if !self.expanded {
             return;
         }
-        let before = (*view, settings.clone());
+        let before = (view.clone(), settings.clone());
         egui::Panel::left("controls")
             .default_size(320.0)
             .min_size(280.0)
@@ -77,7 +81,7 @@ impl Controls {
                 quality_controls(ui, &mut settings.quality);
                 ui.small(&self.progress);
                 ui.add_space(12.0);
-                view_controls(ui, view);
+                self.view_editor.show(ui, view, self.canvas_height, 3_u32.pow(settings.quality.max_lod.max(0) as u32));
                 ui.add_space(12.0);
                 palette_editor(ui, &mut settings.palette);
                 ui.add_space(12.0);
@@ -138,46 +142,60 @@ fn quality_controls(ui: &mut egui::Ui, quality: &mut crate::progressive::Quality
     *quality = quality.normalized();
 }
 
-fn view_controls(ui: &mut egui::Ui, view: &mut View) {
-    ui.strong("View");
-    let before = *view;
-    let speed = f64::from(view.vertical_span) / 500.0;
-    egui::Grid::new("coordinates")
-        .num_columns(2)
-        .show(ui, |ui| {
-            ui.label("Center · real");
-            ui.add(
-                egui::DragValue::new(&mut view.center.x)
-                    .speed(speed)
-                    .range(-1e6..=1e6)
-                    .max_decimals(9),
-            );
-            ui.end_row();
-            ui.label("Center · imaginary");
-            ui.add(
-                egui::DragValue::new(&mut view.center.y)
-                    .speed(speed)
-                    .range(-1e6..=1e6)
-                    .max_decimals(9),
-            );
-            ui.end_row();
-            ui.label("Vertical span");
-            ui.add(
-                egui::DragValue::new(&mut view.vertical_span)
-                    .speed(speed)
-                    .range(View::MIN_SPAN..=View::MAX_SPAN)
-                    .max_decimals(9),
-            );
-            ui.end_row();
-        });
-    if !view.center.is_finite() {
-        view.center = before.center;
-    }
-    if !view.vertical_span.is_finite() {
-        view.vertical_span = before.vertical_span;
-    }
-    if ui.button("Reset view").clicked() {
-        *view = View::default();
+#[derive(Default)]
+struct ViewEditor {
+    snapshot: Option<View>,
+    fields: [String; 3],
+    error: Option<String>,
+}
+
+impl ViewEditor {
+    fn show(&mut self, ui: &mut egui::Ui, view: &mut View, height: u32, samples: u32) {
+        if self.snapshot.as_ref() != Some(view) {
+            self.fields = view.decimal_fields();
+            self.snapshot = Some(view.clone());
+            self.error = None;
+        }
+        ui.strong("View");
+        egui::Grid::new("coordinates")
+            .num_columns(2)
+            .show(ui, |ui| {
+                for (field, label) in ["Center · real", "Center · imaginary", "Vertical span"]
+                    .into_iter()
+                    .enumerate()
+                {
+                    ui.label(label);
+                    let response = ui.add(
+                        egui::TextEdit::singleline(&mut self.fields[field])
+                            .id_salt(("coordinate", field))
+                            .desired_width(120.0)
+                            .char_limit(20_000),
+                    );
+                    if response.lost_focus() && self.fields[field] != view.decimal_fields()[field] {
+                        match view.edit(field, &self.fields[field], height.max(1), samples) {
+                            Ok(()) => {
+                                self.snapshot = Some(view.clone());
+                                self.error = None;
+                            }
+                            Err(error) => self.error = Some(error.to_string()),
+                        }
+                    }
+                    ui.end_row();
+                }
+            });
+        ui.small(format!(
+            "{}-bit camera · Enter applies edits",
+            view.precision()
+        ));
+        ui.small("GPU rendering still uses f32 precision.");
+        if let Some(error) = &self.error {
+            ui.colored_label(Color32::LIGHT_RED, error);
+        }
+        if ui.button("Reset view").clicked() {
+            *view = View::default();
+            self.snapshot = None;
+            self.error = None;
+        }
     }
 }
 

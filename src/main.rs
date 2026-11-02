@@ -51,6 +51,7 @@ async fn main(window: Window<'_>) -> Result<()> {
     })?;
     let mut navigation = Navigation::default();
     let smoke = std::env::args().any(|arg| arg == "--smoke");
+    let smoke_started = std::time::Instant::now();
     let mut frames = 0;
     loop {
         if frames > 0 {
@@ -63,24 +64,37 @@ async fn main(window: Window<'_>) -> Result<()> {
         let size = Vec2::new(width as f32, height as f32);
         let (view, settings) = {
             let state = state.borrow();
-            (state.view, state.settings.clone())
+            (state.view.clone(), state.settings.clone())
         };
-        navigation.view = view;
+        if navigation.view != view {
+            navigation.error = None;
+        }
+        navigation.view = view.clone();
+        navigation.samples = 3_u32.pow(settings.quality.normalized().max_lod.max(0) as u32);
+        if height > 0 {
+            if let Err(error) = navigation.view.prepare(height, navigation.samples) {
+                navigation.error = Some(error.to_string());
+            }
+            state.borrow_mut().controls.canvas_height = height;
+        }
         if navigation.update(frame.input(), size, frame.scale_factor() as f32) {
             frame.discard();
             break;
         }
-        if navigation.view != view {
-            state.borrow_mut().view = navigation.view;
+        if navigation.view != view || navigation.view.precision() != view.precision() {
             context.request_repaint();
         }
+        state.borrow_mut().view = navigation.view.clone();
         if frame.visible() {
             renderer.update([width, height], &navigation.view, &settings)?;
             let output = renderer.output()?;
             if let Some(display) = output.display {
                 display.draw(&mut frame);
             }
-            let progress = output.status;
+            let progress = match &navigation.error {
+                Some(error) => format!("{}\n{error}", output.status),
+                None => output.status,
+            };
             let changed = {
                 let mut state = state.borrow_mut();
                 let changed = state.controls.progress != progress;
@@ -93,8 +107,12 @@ async fn main(window: Window<'_>) -> Result<()> {
         }
         frame.present();
         frames += 1;
-        if smoke && frames > 1500 {
-            return Err(std::io::Error::other("progressive smoke check did not finish").into());
+        if smoke && smoke_started.elapsed() > Duration::from_secs(60) {
+            return Err(std::io::Error::other(format!(
+                "progressive smoke check timed out: {}",
+                renderer.output()?.status
+            ))
+            .into());
         }
         if smoke {
             let mut state = state.borrow_mut();
@@ -104,7 +122,7 @@ async fn main(window: Window<'_>) -> Result<()> {
                 6 => state.settings.max_iterations = 64,
                 7 => state.settings.palette.set_count(palette::MAX_STOPS),
                 8 => state.settings.palette.repeat = false,
-                9 => state.view.center = Vec2::new(-0.75, 0.1),
+                9 => state.view = View::parse(["-0.75", "0.1"], "3", height.max(1), 1)?,
                 10 => {
                     *state = State::default();
                     state.settings.max_iterations = 64;

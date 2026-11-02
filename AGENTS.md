@@ -48,6 +48,16 @@ These instructions apply to the entire repository. Read applicable nested
 - Give editable palette widgets stable IDs. In an egui grid, scope IDs per cell;
   wrapping an entire row in `push_id` creates a child UI and disrupts columns.
 
+- Dashu binary floats must use explicit finite precision and ties-to-even
+  rounding. Parse decimal input without hardware-float intermediates; raise
+  camera precision before tiny navigation, preserving scale precision at clamps.
+  See [the numerical core](docs/deep-zoom.md). Keep the CPU library buildable
+  without desktop/GPU dependencies, and compare native/Wasm orbit checksums.
+- Bound progressive smoke completion by elapsed time, not UI frame counts;
+  high-DPI canvases and presentation rate change how many frames it takes.
+- CPU slice budgets require real browser-task yields. Benchmark total active
+  work and worst slice latency separately before introducing Web Workers.
+
 ## Verification
 
 - Follow the commands in [README.md](README.md#verification) for code changes.
