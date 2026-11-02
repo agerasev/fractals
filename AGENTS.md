@@ -55,6 +55,10 @@ These instructions apply to the entire repository. Read applicable nested
   without desktop/GPU dependencies, and compare native/Wasm orbit checksums.
 - Bound progressive smoke completion by elapsed time, not UI frame counts;
   high-DPI canvases and presentation rate change how many frames it takes.
+- Keep reference generations separate from color/LoD image revisions. GPU orbit
+  values carry explicit exponents; never convert deep offsets through absolute
+  `f32` coordinates. Validate against independent per-sample Dashu iteration and
+  preserve seeded-history tests for both arithmetic paths.
 - CPU slice budgets require real browser-task yields. Benchmark total active
   work and worst slice latency separately before introducing Web Workers.
 

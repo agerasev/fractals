@@ -12,11 +12,14 @@ struct Parameters {
     // Patch origin and extent in current grid cells.
     region: vec4<f32>,
     previous_size: vec4<f32>,
+    // Perturbation enabled, reference length, pixel scale mantissa/exponent.
+    reference: vec4<f32>,
     stops: array<vec4<f32>, MAX_STOPS>,
 };
 @group(0) @binding(0) var<uniform> parameters: Parameters;
 @group(0) @binding(1) var previous_image: texture_2d<f32>;
 @group(0) @binding(2) var current_image: texture_2d<f32>;
+@group(0) @binding(3) var reference_orbit: texture_2d<f32>;
 
 const ESCAPE_RADIUS_SQUARED: f32 = 65536.0;
 
@@ -57,6 +60,7 @@ fn palette(count: f32) -> vec3<f32> {
 }
 
 fn evaluate(pixel: vec2<f32>) -> vec3<f32> {
+    if parameters.reference.x != 0.0 { return perturb(pixel); }
     let c = parameters.view.xy + (pixel - 0.5 * parameters.canvas.xy)
         * parameters.view.z * vec2(1.0, -1.0);
     var z = vec2(0.0);

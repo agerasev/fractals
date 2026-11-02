@@ -8,7 +8,7 @@ default-run = "fractals"
 [[bin]]
 name = "fractals"
 path = "src/main.rs"
-required-features = ["desktop"]
+required-features = ["app"]
 
 [[bin]]
 name = "orbit-bench"
@@ -22,12 +22,14 @@ required-features = ["benchmark"]
 
 [features]
 default = ["desktop"]
-desktop = ["dep:wgame", "dep:wgame-egui", "dep:wgpu", "dep:bytemuck"]
+app = ["dep:wgame", "dep:wgame-egui", "dep:wgpu", "dep:bytemuck"]
+desktop = ["app", "wgame/desktop", "wgame-egui/desktop"]
+web = ["app", "wgame/web", "wgame-egui/web"]
 benchmark = ["dep:serde", "dep:serde_json", "dep:wasm-bindgen"]
 
 [dependencies]
-wgame = { path = "../wgame/wgame", default-features = false, features = ["desktop"], optional = true }
-wgame-egui = { path = "../wgame/wgame-egui", optional = true }
+wgame = { path = "../wgame/wgame", default-features = false, optional = true }
+wgame-egui = { path = "../wgame/wgame-egui", default-features = false, optional = true }
 wgpu = { version = "30.0.1", default-features = false, features = ["std", "wgsl"], optional = true }
 bytemuck = { version = "1.25.2", optional = true }
 dashu-float = { version = "0.6.2", default-features = false, features = ["std"] }

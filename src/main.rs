@@ -50,8 +50,11 @@ async fn main(window: Window<'_>) -> Result<()> {
         move || context.request_repaint_after(Duration::from_millis(16))
     })?;
     let mut navigation = Navigation::default();
+    #[cfg(not(target_arch = "wasm32"))]
     let smoke = std::env::args().any(|arg| arg == "--smoke");
-    let smoke_started = std::time::Instant::now();
+    #[cfg(target_arch = "wasm32")]
+    let smoke = false;
+    let smoke_started = web_time::Instant::now();
     let mut frames = 0;
     loop {
         if frames > 0 {

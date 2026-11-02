@@ -67,73 +67,88 @@ fn wait(graphics: &Graphics, submission: wgpu::SubmissionIndex) {
 fn inherited_samples_are_loaded_instead_of_recomputed() {
     let graphics = graphics();
     let mut gpu = gpu::Gpu::new(&graphics);
-    let view = View::parse(["0", "0"], "0.001", 1, 1).unwrap();
-    let settings = Settings::default();
-    for (size, old_lod, new_lod, red) in [
-        ([3, 3], -1, 0, 255),
-        ([1, 1], 0, 1, 94),
-        ([1, 1], 1, 2, 94),
-        ([1, 1], 2, 3, 94),
-    ] {
-        gpu.resize(size);
-        let images = gpu.images.as_ref().unwrap();
-        let old_count = Grid::new(size, old_lod).samples.pow(2) as f32;
-        // Real samples here are black. A synthetic red history sample proves
-        // that the shader actually reuses history, not merely recomputes it.
-        graphics.queue().write_texture(
-            images.levels[0].texture.as_image_copy(),
-            bytemuck::cast_slice(&[old_count, 0.0, 0.0, old_count]),
-            wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(16),
-                rows_per_image: Some(1),
-            },
-            wgpu::Extent3d {
-                width: 1,
-                height: 1,
-                depth_or_array_layers: 1,
-            },
-        );
-        let grid = Grid::new(size, new_lod);
-        wait(
-            &graphics,
-            gpu.submit(gpu::Work {
-                index: 1,
-                grid,
-                previous: Some(Grid::new(size, old_lod)),
-                job: Job {
-                    rect: Rect {
-                        origin: [0; 2],
-                        size,
-                    },
-                    begin: 0,
-                    end: grid.samples.pow(2),
+    for perturbation in [false, true] {
+        let view = View::parse(["0", "0"], "0.001", 1, 1).unwrap();
+        let settings = Settings::default();
+        if perturbation {
+            let mut reference = fractals::reference::Builder::new(
+                0,
+                view.center(),
+                view.precision(),
+                settings.max_iterations,
+            )
+            .unwrap();
+            reference.advance(0, Duration::from_secs(1));
+            assert_eq!(reference.status(), fractals::reference::Status::Complete);
+            gpu.upload_reference(reference.samples());
+        }
+        gpu.perturbation = perturbation;
+        for (size, old_lod, new_lod, red) in [
+            ([3, 3], -1, 0, 255),
+            ([1, 1], 0, 1, 94),
+            ([1, 1], 1, 2, 94),
+            ([1, 1], 2, 3, 94),
+        ] {
+            gpu.resize(size);
+            let images = gpu.images.as_ref().unwrap();
+            let old_count = Grid::new(size, old_lod).samples.pow(2) as f32;
+            // Real samples here are black. A synthetic red history sample proves
+            // that the shader actually reuses history, not merely recomputes it.
+            graphics.queue().write_texture(
+                images.levels[0].texture.as_image_copy(),
+                bytemuck::cast_slice(&[old_count, 0.0, 0.0, old_count]),
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(16),
+                    rows_per_image: Some(1),
                 },
-                clear: true,
-                view: &view,
-                settings: &settings,
-            }),
-        );
-        gpu.publish(
-            1,
-            Rect {
-                origin: [0; 2],
-                size,
-            },
-        );
-        let mut target = Offscreen::new(&graphics, (size[0], size[1]));
-        gpu.draw(&mut target);
-        let actual = pixels(&mut target);
-        for (i, color) in actual.iter().enumerate() {
-            let expected = if i == actual.len() / 2 {
-                [red, 0, 0, 255]
-            } else {
-                [0, 0, 0, 255]
-            };
-            assert!(
-                color.iter().zip(expected).all(|(&a, b)| a.abs_diff(b) <= 1),
-                "{i}: {color:?} != {expected:?}"
+                wgpu::Extent3d {
+                    width: 1,
+                    height: 1,
+                    depth_or_array_layers: 1,
+                },
             );
+            let grid = Grid::new(size, new_lod);
+            wait(
+                &graphics,
+                gpu.submit(gpu::Work {
+                    index: 1,
+                    grid,
+                    previous: Some(Grid::new(size, old_lod)),
+                    job: Job {
+                        rect: Rect {
+                            origin: [0; 2],
+                            size,
+                        },
+                        begin: 0,
+                        end: grid.samples.pow(2),
+                    },
+                    clear: true,
+                    view: &view,
+                    settings: &settings,
+                }),
+            );
+            gpu.publish(
+                1,
+                Rect {
+                    origin: [0; 2],
+                    size,
+                },
+            );
+            let mut target = Offscreen::new(&graphics, (size[0], size[1]));
+            gpu.draw(&mut target);
+            let actual = pixels(&mut target);
+            for (i, color) in actual.iter().enumerate() {
+                let expected = if i == actual.len() / 2 {
+                    [red, 0, 0, 255]
+                } else {
+                    [0, 0, 0, 255]
+                };
+                assert!(
+                    color.iter().zip(expected).all(|(&a, b)| a.abs_diff(b) <= 1),
+                    "{i}: {color:?} != {expected:?}"
+                );
+            }
         }
     }
 }

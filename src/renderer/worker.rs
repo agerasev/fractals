@@ -2,7 +2,7 @@
 //! can block even inside an async content loop. The UI shares only a brief status
 //! lock and cloned display handles, never a renderer lock or GPU completion wait.
 
-use super::{Renderer, gpu::Display};
+use super::{Output, Renderer};
 use crate::{settings::Settings, view::View};
 use std::{
     io,
@@ -22,13 +22,6 @@ enum Event {
     Update(u64, Input),
     Completed,
     Stop,
-}
-
-#[derive(Clone, Default)]
-pub struct Output {
-    pub display: Option<Display>,
-    pub status: String,
-    pub complete: bool,
 }
 
 #[derive(Default)]
@@ -54,6 +47,7 @@ impl Worker {
                 let _ = events.send(Event::Completed);
             }
         })?;
+        let continuation = events.clone();
         let shared = Arc::new(Mutex::new(Shared::default()));
         let output = shared.clone();
         thread::Builder::new()
@@ -78,6 +72,11 @@ impl Worker {
                         renderer.advance()
                     };
                     let failed = result.is_err();
+                    if !failed && renderer.needs_cpu_work() {
+                        // Rejoin the event queue after each CPU slice so newer
+                        // views and Stop get a turn before continuing the orbit.
+                        let _ = continuation.send(Event::Completed);
+                    }
                     {
                         let mut shared = output
                             .lock()
@@ -112,7 +111,12 @@ impl Worker {
             view: view.clone(),
             settings: settings.clone(),
         };
-        if self.input.as_ref() != Some(&input) {
+        if self.input.as_ref() != Some(&input)
+            || self
+                .input
+                .as_ref()
+                .is_some_and(|old| old.view.precision() != view.precision())
+        {
             self.request = self.request.wrapping_add(1);
             self.events
                 .send(Event::Update(self.request, input.clone()))

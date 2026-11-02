@@ -8,13 +8,23 @@
 //!
 //! Camera, extent, visual settings, or LoD bounds create a new revision. A stale
 //! batch may finish but cannot publish. Budget edits do not invalidate samples.
-//! Completion waits run off the UI thread; the measured submission-to-completion
-//! latency is a soft budget, not a hard GPU deadline. See `progressive` for grid
+//! Native completion waits run off the UI thread; web polls without waiting.
+//! The measured submission-to-completion latency is a soft budget, not a hard GPU deadline. See `progressive` for grid
 //! and scheduling contracts. Unescaped points are not proof of set membership;
-//! deep zooms remain limited by f32 arithmetic.
+//! perturbation retains f32 relative precision with an extended exponent range.
 
+#[cfg(not(target_arch = "wasm32"))]
 mod completion;
+#[cfg(target_arch = "wasm32")]
+mod web;
+#[cfg(target_arch = "wasm32")]
+use web as completion;
+#[cfg(target_arch = "wasm32")]
+pub use web::Worker;
+mod orbit;
+#[cfg(not(target_arch = "wasm32"))]
 mod worker;
+#[cfg(not(target_arch = "wasm32"))]
 pub use worker::Worker;
 mod gpu;
 
@@ -23,10 +33,18 @@ use crate::{
     settings::{MAX_ITERATIONS, Settings},
     view::View,
 };
-use std::{io, time::Instant};
+use std::io;
+use web_time::Instant;
 use wgame::gfx::Graphics;
 #[cfg(test)]
 use wgame::gfx::Target;
+
+#[derive(Clone, Default)]
+pub struct Output {
+    pub display: Option<gpu::Display>,
+    pub status: String,
+    pub complete: bool,
+}
 
 struct Snapshot {
     size: [u32; 2],
@@ -41,6 +59,7 @@ struct Pending {
 
 pub struct Renderer {
     gpu: gpu::Gpu,
+    orbit: orbit::Orbit,
     completion: completion::Completion,
     snapshot: Option<Snapshot>,
     revision: u64,
@@ -55,10 +74,11 @@ pub struct Renderer {
 }
 
 impl Renderer {
-    pub fn new(graphics: &Graphics, wake: impl Fn() + Send + 'static) -> io::Result<Self> {
+    pub fn new(graphics: &Graphics, wake: impl Fn() + Send + Sync + 'static) -> io::Result<Self> {
         Ok(Self {
             gpu: gpu::Gpu::new(graphics),
-            completion: completion::Completion::new(graphics.device().clone(), wake)?,
+            orbit: orbit::Orbit::default(),
+            completion: completion::Completion::new(graphics, wake)?,
             snapshot: None,
             revision: 0,
             pending: None,
@@ -79,11 +99,13 @@ impl Renderer {
         let changed = self.snapshot.as_ref().is_none_or(|old| {
             old.size != size
                 || old.view != *view
+                || old.view.precision() != view.precision()
                 || !old.settings.same_image(settings)
                 || old.settings.quality.min_lod != quality.min_lod
                 || old.settings.quality.max_lod != quality.max_lod
         });
         if changed {
+            self.orbit.configure(view, settings, size[1])?;
             self.revision = self.revision.wrapping_add(1);
             self.gpu.resize(size);
             self.level = quality.min_lod;
@@ -91,7 +113,12 @@ impl Renderer {
             self.previous = None;
             self.index = 0;
             self.clear = true;
-            self.budget = Budget::new(settings.max_iterations.clamp(1, MAX_ITERATIONS));
+            // Extended-exponent arithmetic costs more than a direct f32 step;
+            // retain parallelism while reducing its worst-case work cap.
+            self.budget = Budget::new(
+                settings.max_iterations.clamp(1, MAX_ITERATIONS)
+                    * if self.orbit.enabled { 16 } else { 1 },
+            );
             self.snapshot = Some(Snapshot {
                 size,
                 view: view.clone(),
@@ -103,6 +130,12 @@ impl Renderer {
             .expect("snapshot initialized")
             .settings
             .quality = quality;
+        // Do at most one CPU slice per call. Old GPU work can finish while the
+        // next reference is built, but its revision cannot publish afterwards.
+        self.orbit.advance();
+        if self.orbit.building() {
+            return Ok(());
+        }
         if self.pending.is_some() {
             if let Some(elapsed) = self.completion.poll()? {
                 let pending = self.pending.take().expect("completion belongs to a batch");
@@ -136,6 +169,7 @@ impl Renderer {
                 return Ok(());
             }
         }
+        self.orbit.upload(&mut self.gpu);
         let patches = self.patches.as_mut().expect("revision has patches");
         if let Some(job) = patches.next(self.budget.work(quality.budget_ms)) {
             let snapshot = self.snapshot.as_ref().expect("revision has snapshot");
@@ -160,11 +194,14 @@ impl Renderer {
     }
 
     pub fn is_complete(&self) -> bool {
-        self.pending.is_none() && self.patches.as_ref().is_some_and(Patches::done)
+        !self.orbit.building()
+            && self.pending.is_none()
+            && self.patches.as_ref().is_some_and(Patches::done)
     }
 
     /// Continue the latest revision when its GPU batch completes. This may run
     /// independently of content frames, on the renderer's owning thread.
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn advance(&mut self) -> io::Result<()> {
         if let Some(snapshot) = &self.snapshot {
             let (size, view, settings) = (
@@ -177,7 +214,15 @@ impl Renderer {
         Ok(())
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn needs_cpu_work(&self) -> bool {
+        self.orbit.building()
+    }
+
     pub fn status(&self) -> String {
+        if self.orbit.building() {
+            return self.orbit.status();
+        }
         let Some(patches) = &self.patches else {
             return "Preparing renderer".into();
         };
@@ -189,7 +234,8 @@ impl Renderer {
             format!("{progress:.0}%")
         };
         format!(
-            "{} · {state}\nLast batch: {:.1} ms",
+            "{}\n{} · {state} · last batch {:.1} ms",
+            self.orbit.status(),
             label(self.level),
             self.last_batch_ms
         )

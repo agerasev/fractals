@@ -259,3 +259,6 @@ fn depth_palette_and_interior_edits_update_existing_renderer() {
 
 #[path = "progressive_tests.rs"]
 mod progressive;
+
+#[path = "perturbation_tests.rs"]
+mod perturbation;

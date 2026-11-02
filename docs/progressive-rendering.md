@@ -33,11 +33,13 @@ and a range of sample indices. The scheduler splits regions and sample ranges
 according to recent completion latency and the requested time budget. Splitting
 an in-progress region retains its accumulated samples and sample cursor.
 
-Only one sampling batch is in flight. A completion worker waits for that
-submission; a rendering worker schedules the next batch independently of window
-presentation. The UI shares display handles and briefly locks progress state;
+Only one sampling batch is in flight. On native platforms, a completion worker
+waits for that submission; a rendering worker schedules the next batch
+independently of window presentation. The UI shares display handles and briefly locks progress state;
 it never locks the renderer. Queued input is coalesced to its newest values.
-GPU waits do not run on the UI thread. Refinement and repaint requests stop when
+On the web, the main thread advances one slice/batch per content frame and
+polls GPU completion without waiting. Reference slices and cache lifetime follow
+[the deep-zoom design](deep-zoom.md#reference-lifetime-and-scheduling). Refinement and repaint requests stop when
 the last level is complete. The budget is a **soft latency target**: submission
 overhead, driver scheduling, and sudden increases in orbit cost can exceed it.
 A conservative iteration-dependent cap limits work even after cheap patches.
@@ -50,10 +52,11 @@ target permits reading accumulated samples while producing the next batch;
 the result is copied into its patch. Completed patches resolve into one
 persistent RGBA8 display image. Storage is independent of supersampling depth:
 the renderer uses approximately 36 bytes per canvas pixel plus a 256 KiB scratch
-image, excluding Wgame's canvas/surface and driver allocations. There is no
+image and a roughly 260 KiB reference texture, excluding Wgame's canvas/surface
+and driver allocations. There is no
 separate full framebuffer for every LoD.
 
-Changing the view, canvas size, colors, iteration limit, or LoD bounds starts a
+Changing the view, canvas size, arithmetic mode, colors, iteration limit, or LoD bounds starts a
 new revision. An already submitted old batch may finish, but cannot publish into
 the new view. Budget edits retain progress. Sample reuse is between levels of
 the same revision; pan/zoom reprojection and recoloring cached escape data are
@@ -64,6 +67,8 @@ The implementation and GPU submission contracts live in
 [gpu.rs](../src/renderer/gpu.rs).
 [Verification commands](../README.md#verification) cover centered coordinates,
 actual reuse of seeded samples, partial publication, cancellation, and CPU/GPU
-color agreement. Shader arithmetic remains `f32`, although the
-[CPU camera and reference builder](deep-zoom.md) use Dashu. Supersampling does not extend zoom
-precision or prove membership of points unresolved at the iteration cap.
+color agreement. Both direct and perturbation paths load coincident samples
+instead of recomputing them; deep tests compare against per-sample Dashu
+iteration, including odd/even extents and spans below hardware exponent ranges.
+See [numerical limits](deep-zoom.md#gpu-perturbation); supersampling does not prove
+membership of points unresolved at the iteration cap.

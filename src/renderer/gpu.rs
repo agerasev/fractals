@@ -6,7 +6,9 @@ use crate::{
 };
 use wgame::gfx::{Graphics, Target};
 
-const ROWS: usize = 8 + MAX_STOPS;
+use super::orbit::TEXTURE_WIDTH;
+
+const ROWS: usize = 9 + MAX_STOPS;
 
 pub struct Image {
     pub texture: wgpu::Texture,
@@ -49,6 +51,9 @@ pub struct Gpu {
     pub graphics: Graphics,
     pub images: Option<Images>,
     scratch: Image,
+    reference: Image,
+    reference_count: u32,
+    pub perturbation: bool,
     layout: wgpu::BindGroupLayout,
     present_layout: wgpu::BindGroupLayout,
     parameters: wgpu::Buffer,
@@ -132,6 +137,7 @@ impl Gpu {
                 uniform_entry((ROWS * 16) as u64),
                 texture_entry(1),
                 texture_entry(2),
+                texture_entry(3),
             ],
         });
         let present_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -150,8 +156,9 @@ impl Gpu {
             label: Some("fractal sampling"),
             source: wgpu::ShaderSource::Wgsl(
                 format!(
-                    "const MAX_STOPS: u32 = {MAX_STOPS}u;\n{}",
-                    include_str!("../mandelbrot.wgsl")
+                    "const MAX_STOPS: u32 = {MAX_STOPS}u;\nconst REFERENCE_WIDTH: u32 = {TEXTURE_WIDTH}u;\n{}\n{}",
+                    include_str!("../mandelbrot.wgsl"),
+                    include_str!("../perturbation.wgsl")
                 )
                 .into(),
             ),
@@ -185,6 +192,13 @@ impl Gpu {
             parameters: buffer((ROWS * 16) as u64),
             viewport: buffer(16),
             scratch: Image::new(device, [PATCH_SIDE; 2], wgpu::TextureFormat::Rgba32Float),
+            reference: Image::new(
+                device,
+                [TEXTURE_WIDTH, (MAX_ITERATIONS + 1).div_ceil(TEXTURE_WIDTH)],
+                wgpu::TextureFormat::Rgba32Float,
+            ),
+            reference_count: 0,
+            perturbation: false,
             layout,
             present_layout,
             images: None,
@@ -220,6 +234,10 @@ impl Gpu {
                         binding: 2,
                         resource: wgpu::BindingResource::TextureView(&levels[index].view),
                     },
+                    wgpu::BindGroupEntry {
+                        binding: 3,
+                        resource: wgpu::BindingResource::TextureView(&self.reference.view),
+                    },
                 ],
             })
         });
@@ -245,6 +263,31 @@ impl Gpu {
             bindings,
             display_binding,
         });
+    }
+
+    pub fn upload_reference(&mut self, samples: &[fractals::reference::Sample]) {
+        assert!(samples.len() >= 2 && samples.len() <= MAX_ITERATIONS as usize + 1);
+        let width = TEXTURE_WIDTH;
+        let height = (samples.len() as u32).div_ceil(width);
+        let mut pixels = vec![[0.0_f32; 4]; (width * height) as usize];
+        for (dst, sample) in pixels.iter_mut().zip(samples) {
+            *dst = super::orbit::encode(*sample);
+        }
+        self.graphics.queue().write_texture(
+            self.reference.texture.as_image_copy(),
+            bytemuck::cast_slice(&pixels),
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(width * 16),
+                rows_per_image: Some(height),
+            },
+            wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+        );
+        self.reference_count = samples.len() as u32;
     }
 
     pub fn submit(&self, work: Work<'_>) -> wgpu::SubmissionIndex {
@@ -286,7 +329,15 @@ impl Gpu {
             job.rect.size[0] as f32,
             job.rect.size[1] as f32,
         ];
-        for (dst, stop) in parameters[8..].iter_mut().zip(settings.palette.stops()) {
+        if self.perturbation {
+            assert!(
+                self.reference_count >= 2,
+                "reference must be uploaded before perturbation"
+            );
+            let [scale, exponent] = super::orbit::pixel_scale(view, images.size[1]);
+            parameters[8] = [1.0, self.reference_count as f32, scale, exponent];
+        }
+        for (dst, stop) in parameters[9..].iter_mut().zip(settings.palette.stops()) {
             let [r, g, b] = stop.color.map(|c| f32::from(c) / 255.0);
             *dst = [r, g, b, stop.position];
         }

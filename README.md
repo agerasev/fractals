@@ -15,6 +15,8 @@ Press **P** to hide or show the resizable left panel, or click **Hide <** to
 collapse it. When hidden, the panel draws nothing and the canvas fills the window.
 The shortcut is inactive while editing a text field. The panel provides:
 
+- **Arithmetic:** Auto (default), Direct f32, or Perturbation. Auto switches to
+  perturbation when the finest sample spacing approaches coordinate precision.
 - **Max depth:** the iteration limit, from 1 to 16,384 (initially 512).
 - **View:** Dashu real/imaginary center coordinates and vertical span. Enter
   decimal/scientific notation and press Enter or leave the field to apply it.
@@ -34,20 +36,37 @@ The shortcut is inactive while editing a text field. The panel provides:
 The first image renders at coarse resolution with nearest filtering, then
 completed patches progressively replace it up to the selected supersampling
 level. Threefold refinement keeps sampling centered and reuses previous samples.
-GPU completion drives refinement between UI frames; view and visual edits
-restart it. See [the rendering design](docs/progressive-rendering.md) and
+GPU completion advances refinement; view and visual edits restart it. See [the rendering design](docs/progressive-rendering.md) and
 [earlier project references](docs/previous-projects.md).
 
 Escape counts use
 [logarithmic smoothing](https://www.mathr.co.uk/web/m-continuous-dwell.html).
-The finite iteration cap leaves unresolved points in the interior color; `f32` arithmetic
-eventually loses detail at deep zooms. The camera now retains arbitrary-precision
-coordinates, but GPU perturbation is not connected yet. See
-[the numerical core and native/browser benchmarks](docs/deep-zoom.md). Shader and input contracts live beside
+The Dashu camera and reference orbit support deep zoom; GPU perturbation uses
+`f32` mantissas with separate exponents. Rebasing handles cancellation and short
+references, but rounding can still cause artifacts in chaotic regions. There is
+no automatic glitch repair, and the finite iteration cap does not prove set
+membership. See [the numerical design and limits](docs/deep-zoom.md).
+Shader and input contracts live beside
 their implementations in [`src/renderer.rs`](src/renderer.rs) and
 [`src/view.rs`](src/view.rs). Gradient interpolation uses sRGB channel values,
 matching the preview and color pickers; its contracts live in
 [`src/palette.rs`](src/palette.rs).
+
+## Browser
+
+```sh
+NO_COLOR=true trunk serve --release --no-default-features --features web --locked
+```
+
+The same application runs through Wgame's configured web backend. Reference
+construction uses cooperative 2 ms slices on the browser main thread, yielding
+through animation frames. GPU completion is polled without waiting; no Web
+Worker or shared-memory setup is needed. Native rendering retains its existing
+worker threads. A CPU slice or GPU batch may overrun its soft budget.
+
+To try a deep view, set center real to `0`, imaginary to `1`, vertical span to
+`1e-80`, max depth to `512`, and last LoD to `1`. The exact point `i` sits on the
+boundary and gives a useful test without importing a long coordinate string.
 
 ## Verification
 
@@ -55,6 +74,7 @@ matching the preview and color pickers; its contracts live in
 cargo fmt --all -- --check
 cargo test --locked
 cargo clippy --all-targets --locked -- -D warnings
+cargo clippy --target wasm32-unknown-unknown --no-default-features --features web --bin fractals --locked -- -D warnings
 cargo test --no-default-features --features benchmark --locked
 cargo clippy --no-default-features --features benchmark --all-targets --locked -- -D warnings
 WGPU_BACKEND=vulkan timeout 120s cargo test --locked -- --ignored --nocapture --skip progressive_benchmark
@@ -78,11 +98,16 @@ WGPU_BACKEND=vulkan timeout 180s cargo test --release --locked progressive_bench
 
 The benchmark reports the adapter, time to the first coarse image and final
 image, and submission-to-completion batch latencies for several budgets and
-views. It includes CPU encoding, queue/driver overhead, and completion-worker
-scheduling; it measures neither GPU timestamps nor frame rate. Set
+views. It includes CPU reference construction, encoding, queue/driver overhead,
+and completion-worker scheduling; it measures neither GPU timestamps nor frame rate. Set
 `FRACTALS_TEST_IMAGE=/tmp/fractals.ppm` to export its 960×640 refined image.
+
+Build browser artifacts with `trunk build --release --no-default-features
+--features web --locked --dist /tmp/fractals-web`, then serve that directory over
+HTTP. Verify deep rendering, refinement, navigation, and panel toggling in an
+actual browser; generating artifacts alone does not execute Wasm or WebGL.
 
 The numerical library also builds without desktop/GPU dependencies. Follow
 [the reference-orbit benchmark instructions](docs/deep-zoom.md#reproducible-cpu-benchmarks)
-for release native and actual browser/Wasm measurements. The browser harness is
-separate from the desktop graphical application.
+for release native and actual browser/Wasm measurements. The CPU benchmark harness is
+separate from the graphical application.

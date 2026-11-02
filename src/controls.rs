@@ -100,6 +100,21 @@ impl Controls {
 fn rendering_controls(ui: &mut egui::Ui, settings: &mut Settings) {
     ui.strong("Rendering");
     ui.horizontal(|ui| {
+        ui.label("Arithmetic");
+        egui::ComboBox::from_id_salt("arithmetic")
+            .selected_text(settings.arithmetic.label())
+            .show_ui(ui, |ui| {
+                use crate::settings::Arithmetic;
+                for mode in [
+                    Arithmetic::Auto,
+                    Arithmetic::Direct,
+                    Arithmetic::Perturbation,
+                ] {
+                    ui.selectable_value(&mut settings.arithmetic, mode, mode.label());
+                }
+            });
+    });
+    ui.horizontal(|ui| {
         ui.label("Max depth")
             .on_hover_text("Maximum iterations per sample");
         ui.add(
@@ -187,7 +202,7 @@ impl ViewEditor {
             "{}-bit camera · Enter applies edits",
             view.precision()
         ));
-        ui.small("GPU rendering still uses f32 precision.");
+        ui.small("Auto uses perturbation for fine sample spacing.");
         if let Some(error) = &self.error {
             ui.colored_label(Color32::LIGHT_RED, error);
         }

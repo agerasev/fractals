@@ -2,12 +2,9 @@
 //! shared with this worker. Dropping the request sender retires it after any
 //! outstanding bounded wait; the GPU retains submitted resource lifetimes.
 
-use std::{
-    io,
-    sync::mpsc,
-    thread,
-    time::{Duration, Instant},
-};
+use std::{io, sync::mpsc, thread, time::Duration};
+
+use web_time::Instant;
 
 pub struct Completion {
     requests: mpsc::Sender<(wgpu::SubmissionIndex, Instant)>,
@@ -15,7 +12,11 @@ pub struct Completion {
 }
 
 impl Completion {
-    pub fn new(device: wgpu::Device, wake: impl Fn() + Send + 'static) -> io::Result<Self> {
+    pub fn new(
+        graphics: &wgame::gfx::Graphics,
+        wake: impl Fn() + Send + Sync + 'static,
+    ) -> io::Result<Self> {
+        let device = graphics.device().clone();
         let (requests, receiver) = mpsc::channel();
         let (sender, results) = mpsc::channel();
         thread::Builder::new()

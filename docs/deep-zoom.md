@@ -7,11 +7,54 @@ Navigation keeps small displacements in arbitrary precision, including zoom
 around the pointer. Camera precision follows physical canvas height and the
 finest requested LoD, including supersamples, and does not shrink on zoom-out.
 
-The current GPU shader still computes absolute coordinates in `f32`. A precise
-camera does **not** yet produce a deep-zoom image. The reference builder is a
-portable numerical component exercised by tests and benchmarks; the renderer
-does not consume its samples yet. Progressive patches, centered sampling, and
-sample reuse retain their existing [contracts](progressive-rendering.md).
+The renderer's Auto mode uses direct `f32` for shallow exploration and GPU
+perturbation for finer spacing. All levels retain the same centered sampling,
+patch publication, and sample reuse [contracts](progressive-rendering.md).
+
+## GPU perturbation
+
+One camera-center reference serves every patch and LoD in a view. For a sample
+`c = C + dc`, the fragment shader iterates
+`delta' = 2 Z_m delta + delta² + dc` and reconstructs `z = Z_(m+1) + delta`.
+Only pixel offsets and the pixel scale reach this path; adding tiny offsets to
+a rounded absolute center would destroy the detail that perturbation preserves.
+The panel can force either arithmetic mode. Auto selects perturbation when the
+finest sample spacing is below `max(1, |Re(C)|, |Im(C)|) * 2^-18`.
+
+[The shader](../src/perturbation.wgsl) stores complex values as two `f32`
+mantissas and a shared signed binary exponent. It normalizes arithmetic results,
+so spans below both `f32` and `f64` exponent ranges remain representable. This
+extends exponent range, **not** the roughly 24-bit relative precision of GPU
+arithmetic. The reference is packed into an unfiltered RGBA32F texture, requiring
+neither compute shaders, storage buffers, nor shader `f64`.
+
+When `|z| < |delta|`, or the reference is exhausted, the shader rebases to `Z_0`:
+set `delta = z`, reset reference index `m`, and retain the pixel's iteration count.
+Pixels can therefore outlive an escaped reference. This follows
+[the rebasing formulation](https://mathr.co.uk/web/deep-zoom.html); see also
+[extended-range perturbation](https://mathr.co.uk/blog/2021-05-14_deep_zoom_theory_and_practice.html).
+Rebasing reduces cancellation problems but is not a numerical certificate.
+Long chaotic orbits can still accumulate substantial error. Automatic glitch
+repair with additional references or higher precision is not implemented; neither
+supersampling nor increasing max depth guarantees accurate colors in such regions.
+
+## Reference lifetime and scheduling
+
+[The reference cache](../src/renderer/orbit.rs) is separate from image revisions.
+Palette edits, lower iteration limits, and layout/LoD changes reuse a reference
+when its point, precision, and length remain sufficient. Moving the center or
+requiring more precision/iterations replaces the incremental builder. A stale
+GPU batch may finish, but cannot publish into the new revision. Cached sample
+colors still follow the image-revision rules in the rendering design.
+
+Each renderer update performs at most one 2 ms CPU slice. The native rendering
+worker returns to its message queue between slices, coalescing newer inputs.
+The browser frontend schedules another content frame, allowing browser tasks,
+input, and painting between slices. Completion uses nonblocking GPU polling on
+the web; there is no Web Worker. Native completion waits remain on the existing
+completion thread. CPU slices and GPU batches have separate soft budgets; one
+BigFloat iteration can exceed its slice budget. Web batch measurements include
+animation-frame/polling delay and are not GPU execution timings.
 
 ## Numerical contracts
 
@@ -26,25 +69,24 @@ their span together when constructing a camera.
 The camera caps precision at 65,536 bits and decimal text/exponent length at
 its documented input limits. Its center is restricted to ±1,000,000 and span
 to `(0, 8]`. The span has no hardware-float exponent floor; precision/resource
-limits eventually reject deeper navigation. There is no fixed `1e-6` navigation floor. Save a float's precision alongside `format_decimal` text and restore it
-with `parse_decimal` at that precision for a numerical round trip.
+limits eventually reject deeper navigation. Save a float's precision alongside
+`format_decimal` text and restore it with `parse_decimal` at that precision for
+a numerical round trip.
 
 [The reference builder](../src/reference.rs) iterates `Z_(n+1) = Z_n² + C` from
 zero at explicit fixed precision. It retains only current high-precision state
 and compact rounded samples, including `Z_0` and the terminal sample. Each real
 and imaginary component has a signed binary64 mantissa and separate exponent;
-this avoids silently underflowing tiny reference components. This CPU storage
-format is not yet a GPU buffer layout. The iteration limit is capped at one
+this avoids silently underflowing tiny reference components. GPU upload rounds
+them to a shared exponent and `f32` mantissas. The iteration limit is capped at one
 million; reaching it does not prove set membership. Escape occurs at radius 256.
 
 `advance(revision, budget)` resumes the same job and checks elapsed time after
 every iteration. The budget is soft: an iteration, allocation/page fault, or OS
 scheduling can overrun it. A mismatched revision permanently cancels the job
 before any further work. Dropping and replacing the builder handles newer
-camera requests. Its sampling is independent of LoD, so one eventual reference
-can serve all refinements of a view. Reference reuse across camera movements,
-GPU perturbation, glitch detection/rebasing, and exponent rescaling remain
-separate work.
+camera requests. Its sampling is independent of LoD, so one reference
+serves all refinements of a view. References are not reused across center moves.
 
 The builder schedules nothing itself. A native worker can call it between
 messages. On the web, a caller must yield a **browser task** between slices;
