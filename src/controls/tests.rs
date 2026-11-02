@@ -295,3 +295,99 @@ fn decimal_coordinate_entry_commits_on_enter_and_rejects_invalid_span() {
         }
     }
 }
+
+fn coordinate_position(output: &egui::FullOutput, text: &str) -> egui::Pos2 {
+    output
+        .shapes
+        .iter()
+        .find_map(|shape| match &shape.shape {
+            egui::Shape::Text(shape) if shape.galley.text() == text => {
+                Some(shape.pos + egui::vec2(5.0, 5.0))
+            }
+            _ => None,
+        })
+        .expect("coordinate text must be visible")
+}
+
+fn enter_key() -> egui::Event {
+    egui::Event::Key {
+        key: egui::Key::Enter,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: Default::default(),
+    }
+}
+
+#[test]
+fn coordinate_focus_without_edits_preserves_all_bits_and_external_navigation() {
+    let context = egui::Context::default();
+    let mut controls = Controls::default();
+    let mut view = View::parse(
+        [
+            "-0.74364388703715100000000000000000000000001",
+            "0.13182590420533",
+        ],
+        "1e-400",
+        800,
+        9,
+    )
+    .unwrap();
+    let mut settings = Settings::default();
+    for navigate_while_focused in [false, true] {
+        layout(&context, &mut controls, &mut view, &mut settings, vec![]);
+        let output = layout(&context, &mut controls, &mut view, &mut settings, vec![]);
+        assert!(controls.view_editor.fields.iter().all(|s| s.len() <= 28));
+        let position = coordinate_position(&output, &controls.view_editor.fields[0]);
+        for pressed in [true, false] {
+            layout(
+                &context,
+                &mut controls,
+                &mut view,
+                &mut settings,
+                pointer_events(position, pressed),
+            );
+        }
+        assert_eq!(
+            controls.view_editor.fields[0],
+            fractals::camera::format_decimal(&view.center().re)
+        );
+        assert!(controls.view_editor.fields[0].len() > 400);
+        if navigate_while_focused {
+            view.pan([3.0, -1.0], 800, 9).unwrap();
+        }
+        let before = view.clone();
+        layout(
+            &context,
+            &mut controls,
+            &mut view,
+            &mut settings,
+            vec![enter_key()],
+        );
+        assert_eq!(view, before);
+        assert_eq!(view.precision(), before.precision());
+        assert!(controls.view_editor.fields[0].len() <= 28);
+    }
+}
+
+#[test]
+fn compact_coordinate_layout_stays_bounded_after_deep_then_shallow_zoom() {
+    let context = egui::Context::default();
+    let mut controls = Controls::default();
+    let mut view = View::parse(["-0.12", "0.74"], "1e-19000", 800, 9).unwrap();
+    let bits = view.precision();
+    assert!(bits > 60_000);
+    let mut settings = Settings::default();
+    // Include a tiny exponent: previewing it must not underflow through f64.
+    layout(&context, &mut controls, &mut view, &mut settings, vec![]);
+    assert!(controls.view_editor.fields[2].contains("e-19000"));
+    view.edit(2, "3", 800, 9).unwrap();
+    for _ in 0..3 {
+        view.pan([4.0, 0.0], 800, 9).unwrap();
+        let before = view.clone();
+        layout(&context, &mut controls, &mut view, &mut settings, vec![]);
+        assert!(controls.view_editor.fields.iter().all(|s| s.len() <= 28));
+        assert_eq!(view, before);
+        assert_eq!(view.precision(), bits);
+    }
+}

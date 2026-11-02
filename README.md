@@ -18,8 +18,10 @@ The shortcut is inactive while editing a text field. The panel provides:
 - **Arithmetic:** Auto (default), Direct f32, or Perturbation. Auto switches to
   perturbation when the finest sample spacing approaches coordinate precision.
 - **Max depth:** the iteration limit, from 1 to 16,384 (initially 512).
-- **View:** Dashu real/imaginary center coordinates and vertical span. Enter
-  decimal/scientific notation and press Enter or leave the field to apply it.
+- **View:** Dashu real/imaginary center coordinates and vertical span. Compact
+  previews keep navigation responsive; focusing a field reveals its full
+  precision. Enter decimal/scientific notation and press Enter or leave the
+  field to apply edits. Focus changes alone preserve the stored coordinates.
 - **Palette:** 2–32 colors, a gradient preview, color pickers, and editable
   positions in smooth iteration steps. Add/remove stops individually or edit
   the color count. Positions remain ordered; equal positions create hard edges.

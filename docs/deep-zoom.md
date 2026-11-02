@@ -1,8 +1,11 @@
 # Deep-zoom numerical core
 
 The application stores its camera in binary Dashu floats with ties-to-even
-rounding. Decimal coordinate fields accept scientific notation directly; press
-Enter or leave a field to apply it. Invalid edits preserve the previous camera.
+rounding. Coordinate fields show compact previews until focused, then reveal
+full-precision decimal text. Press Enter or leave a field to apply an edit;
+focus changes alone never modify the camera. Invalid edits preserve the previous
+camera. Decimal formatting uses the exact terminating expansion of a binary
+float, avoiding expensive generic radix conversion at retained deep precision.
 Navigation keeps small displacements in arbitrary precision, including zoom
 around the pointer. Camera precision follows physical canvas height and the
 finest requested LoD, including supersamples, and does not shrink on zoom-out.

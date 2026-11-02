@@ -101,3 +101,31 @@ fn zoom_out_clamp_keeps_scale_precision() {
     camera.zoom([400.0, 300.0], [800, 600], 0.9, 1).unwrap();
     assert_eq!(camera.vertical_span().precision(), MIN_PRECISION);
 }
+
+#[test]
+fn integer_decimal_formatting_matches_generic_conversion_and_round_trips() {
+    for (text, bits) in [
+        ("-0.12345678901234567890123456789", 137),
+        ("0.12", 1024),
+        ("1e-400", 128),
+        ("-1e-2000", 256),
+        ("987654321123456789", 128),
+        ("0", 128),
+    ] {
+        let value = parse_decimal(text, bits).unwrap();
+        let formatted = format_decimal(&value);
+        let digits = bits.saturating_mul(30103).div_ceil(100_000) + 2;
+        let generic = format!(
+            "{:e}",
+            value.clone().with_base_and_precision::<10>(digits).value()
+        );
+        assert_eq!(formatted, generic, "{text}/{bits}");
+        assert_eq!(parse_decimal(&formatted, bits).unwrap(), value);
+    }
+    let value = Float::from_parts(12345.into(), 37)
+        .with_precision(128)
+        .value();
+    assert_eq!(parse_decimal(&format_decimal(&value), 128).unwrap(), value);
+    let negative_zero = Float::try_from(-0.0).unwrap().with_precision(128).value();
+    assert_eq!(format_decimal(&negative_zero), "-0e0");
+}

@@ -161,13 +161,21 @@ fn quality_controls(ui: &mut egui::Ui, quality: &mut crate::progressive::Quality
 struct ViewEditor {
     snapshot: Option<View>,
     fields: [String; 3],
+    original: [String; 3],
+    editing: [bool; 3],
+    dirty: [bool; 3],
     error: Option<String>,
 }
 
 impl ViewEditor {
     fn show(&mut self, ui: &mut egui::Ui, view: &mut View, height: u32, samples: u32) {
         if self.snapshot.as_ref() != Some(view) {
-            self.fields = view.decimal_fields();
+            for field in 0..3 {
+                if !self.editing[field] {
+                    self.fields[field] = coordinate_preview(view, field);
+                    self.original[field] = self.fields[field].clone();
+                }
+            }
             self.snapshot = Some(view.clone());
             self.error = None;
         }
@@ -180,20 +188,49 @@ impl ViewEditor {
                     .enumerate()
                 {
                     ui.label(label);
+                    let id = ui.make_persistent_id(("coordinate", field));
+                    if ui.memory(|memory| memory.has_focus(id)) && !self.editing[field] {
+                        self.begin_edit(view, field);
+                    }
                     let response = ui.add(
                         egui::TextEdit::singleline(&mut self.fields[field])
-                            .id_salt(("coordinate", field))
+                            .id(id)
                             .desired_width(120.0)
                             .char_limit(20_000),
                     );
-                    if response.lost_focus() && self.fields[field] != view.decimal_fields()[field] {
-                        match view.edit(field, &self.fields[field], height.max(1), samples) {
+                    if response.gained_focus() && !self.editing[field] {
+                        // A click initially hits the compact preview. Expand it
+                        // once, but preserve text explicitly entered in that same
+                        // input batch (e.g. click/select-all/paste).
+                        if !response.changed() {
+                            self.begin_edit(view, field);
+                        } else {
+                            self.editing[field] = true;
+                        }
+                        ui.ctx().request_repaint();
+                    }
+                    self.dirty[field] |= response.changed();
+                    if response.lost_focus() && self.editing[field] {
+                        // Focus/blur alone must never parse a rounded preview or
+                        // re-import a generated decimal and inflate precision.
+                        let result =
+                            if self.dirty[field] && self.fields[field] != self.original[field] {
+                                view.edit(field, &self.fields[field], height.max(1), samples)
+                            } else {
+                                Ok(())
+                            };
+                        self.editing[field] = false;
+                        self.dirty[field] = false;
+                        match result {
                             Ok(()) => {
                                 self.snapshot = Some(view.clone());
+                                self.fields[field] = coordinate_preview(view, field);
+                                self.original[field] = self.fields[field].clone();
                                 self.error = None;
                             }
                             Err(error) => self.error = Some(error.to_string()),
                         }
+                        ui.ctx().request_repaint();
                     }
                     ui.end_row();
                 }
@@ -202,16 +239,33 @@ impl ViewEditor {
             "{}-bit camera · Enter applies edits",
             view.precision()
         ));
-        ui.small("Auto uses perturbation for fine sample spacing.");
+        ui.small("Compact coordinates · focus for full precision.");
         if let Some(error) = &self.error {
             ui.colored_label(Color32::LIGHT_RED, error);
         }
         if ui.button("Reset view").clicked() {
             *view = View::default();
-            self.snapshot = None;
-            self.error = None;
+            *self = Self::default();
         }
     }
+
+    fn begin_edit(&mut self, view: &View, field: usize) {
+        self.fields[field] = fractals::camera::format_decimal(coordinate(view, field));
+        self.original[field] = self.fields[field].clone();
+        self.editing[field] = true;
+        self.dirty[field] = false;
+    }
+}
+
+fn coordinate(view: &View, field: usize) -> &fractals::camera::Float {
+    [&view.center().re, &view.center().im, view.vertical_span()][field]
+}
+
+/// Bound both conversion and text layout during navigation, preserving the
+/// exponent for spans below f64 range. Only an explicit edit can change a view.
+fn coordinate_preview(view: &View, field: usize) -> String {
+    let value = coordinate(view, field).clone().with_precision(64).value();
+    format!("{:e}", value.with_base_and_precision::<10>(18).value())
 }
 
 fn palette_editor(ui: &mut egui::Ui, palette: &mut Palette) {

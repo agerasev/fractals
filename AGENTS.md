@@ -59,6 +59,9 @@ These instructions apply to the entire repository. Read applicable nested
   values carry explicit exponents; never convert deep offsets through absolute
   `f32` coordinates. Validate against independent per-sample Dashu iteration and
   preserve seeded-history tests for both arithmetic paths.
+- Keep full-precision decimal conversion and long text layout out of navigation
+  frames. Camera precision survives zoom-out, so test that path explicitly.
+  An untouched coordinate field must never parse its rounded preview on blur.
 - CPU slice budgets require real browser-task yields. Benchmark total active
   work and worst slice latency separately before introducing Web Workers.
 

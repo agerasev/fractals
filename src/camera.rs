@@ -225,7 +225,7 @@ impl Camera {
     }
 
     /// Lossy boundary for the current direct f32 shader. This does not extend
-    /// its zoom precision; future perturbation must upload relative coordinates.
+    /// its zoom precision; perturbation uploads relative coordinates separately.
     pub fn preview_f32(&self, height: u32) -> [f32; 3] {
         [
             self.center.re.to_f32().value(),
@@ -304,10 +304,26 @@ pub fn parse_decimal(text: &str, bits: usize) -> Result<Float, CameraError> {
 pub fn format_decimal(value: &Float) -> String {
     assert!(value.precision() > 0 && value.repr().is_finite());
     let digits = value.precision().saturating_mul(30103).div_ceil(100_000) + 2;
-    format!(
-        "{:e}",
+    let repr = value.repr();
+    let exponent = repr.exponent();
+    if value == &Float::ZERO {
+        return if repr.is_neg_zero() { "-0e0" } else { "0e0" }.into();
+    }
+    // m * 2^-k = (m * 5^k) * 10^-k: binary floats have terminating decimal
+    // expansions. Integer arithmetic avoids the expensive logarithms/exp in
+    // generic radix conversion, then we round once in decimal with HalfEven.
+    // Bound the temporary integer for callers outside the camera's input range.
+    let decimal = if exponent.unsigned_abs() > 4 * MAX_PRECISION {
         value.clone().with_base_and_precision::<10>(digits).value()
-    )
+    } else if exponent >= 0 {
+        Decimal::from_parts(repr.significand() << exponent as usize, 0)
+    } else {
+        Decimal::from_parts(
+            repr.significand() * dashu_float::Repr::<5>::BASE.pow(exponent.unsigned_abs()),
+            exponent,
+        )
+    };
+    format!("{:e}", decimal.with_precision(digits).value())
 }
 
 #[cfg(test)]
