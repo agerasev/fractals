@@ -56,7 +56,7 @@ matching the preview and color pickers; its contracts live in
 
 ## Browser
 
-With [Trunk](https://trunkrs.dev/) and the `wasm32-unknown-unknown` Rust target
+With [Trunk](https://trunk-rs.github.io/trunk/) and the `wasm32-unknown-unknown` Rust target
 installed, build the static HTML, JavaScript, and Wasm files into `dist/`:
 
 ```sh
@@ -82,6 +82,16 @@ worker threads. A CPU slice or GPU batch may overrun its soft budget.
 To try a deep view, set center real to `0`, imaginary to `1`, vertical span to
 `1e-80`, max depth to `512`, and last LoD to `1`. The exact point `i` sits on the
 boundary and gives a useful test without importing a long coordinate string.
+
+### GitHub Pages
+
+[Open the web app](https://agerasev.github.io/fractals/). The
+[Pages workflow](.github/workflows/pages.yml) builds and deploys pushes to `master`
+and supports manual runs. Repository Settings → Pages must use **GitHub Actions**
+as the publishing source. The build derives Trunk's public URL from Pages
+metadata so assets load under the project's `/fractals/` path. Rust and Trunk
+versions and action commits are pinned in the workflow; dependencies use
+`Cargo.lock`.
 
 ## Verification
 
