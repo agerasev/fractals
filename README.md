@@ -2,7 +2,7 @@
 
 A progressively refined Mandelbrot explorer using Wgame from crates.io.
 
-[![Fractals running in a browser with its rendering and palette controls](docs/screenshots/mandelbrot.png)](https://agerasev.github.io/fractals/)
+[![Fractals running in a browser with its rendering and palette controls](docs/screenshots/mandelbrot.jpg)](https://agerasev.github.io/fractals/)
 
 ```sh
 cargo run --release --locked
