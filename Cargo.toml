@@ -28,8 +28,8 @@ web = ["app", "wgame/web", "wgame-egui/web"]
 benchmark = ["dep:serde", "dep:serde_json", "dep:wasm-bindgen"]
 
 [dependencies]
-wgame = { path = "../wgame/wgame", default-features = false, optional = true }
-wgame-egui = { path = "../wgame/wgame-egui", default-features = false, optional = true }
+wgame = { version = "0.1.0", default-features = false, optional = true }
+wgame-egui = { version = "0.1.0", default-features = false, optional = true }
 wgpu = { version = "30.0.1", default-features = false, features = ["std", "wgsl"], optional = true }
 bytemuck = { version = "1.25.2", optional = true }
 dashu-float = { version = "0.6.2", default-features = false, features = ["std"] }

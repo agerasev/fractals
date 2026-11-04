@@ -5,10 +5,10 @@ These instructions apply to the entire repository. Read applicable nested
 
 ## Workflow and documentation
 
-- This is a standalone Rust application with path dependencies on the adjacent
-  `../wgame` checkout. Keep fractal-specific behavior here; Wgame stays generic,
-  and backend selection belongs in wgpu configuration. Read Wgame's own
-  instructions before changing that repository.
+- This is a standalone Rust application using published Wgame crates. Keep
+  dependencies reproducible through crates.io versions and `Cargo.lock`; do not
+  depend on an adjacent checkout. Keep fractal-specific behavior here; Wgame
+  stays generic, and backend selection belongs in wgpu configuration.
 - During design discussions, agree on material choices before implementing.
   Commit each completed, verified feature or version without asking again,
   unless the user requests otherwise. Use `master` unless directed otherwise;
@@ -71,13 +71,13 @@ These instructions apply to the entire repository. Read applicable nested
   Use focused CPU/UI regression tests for logic and input; explicitly run the
   ignored GPU tests for rendering changes. A missing adapter is a failure, not
   a successful test. UI changes also need the window smoke check.
-- Host integration changes additionally need the Wgame playground smoke check;
-  see its [example instructions](../wgame/wgame-examples/README.md). Bound GPU
-  and window commands with timeouts and report actual execution versus builds.
+- Changes to Wgame itself belong in its repository and must follow its own
+  instructions and host integration checks. Bound GPU and window commands with
+  timeouts and report actual execution versus builds.
 - egui test output owns texture updates: clear or handle `textures_delta`
   before dropping it, even in CPU-only layout tests.
 - Use stable formatting and locked dependencies. Avoid `--all-features` across
   Wgame's mutually exclusive native/web backends. Check disk space before large
-  builds; `CARGO_TARGET_DIR=../wgame/target` can reuse the sibling build cache.
+  builds.
 - Prose-only edits need link/content and whitespace checks; rerun builds only
   when code, dependencies, or executable documentation changes justify them.

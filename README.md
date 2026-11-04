@@ -1,6 +1,6 @@
 # Fractals
 
-A progressively refined Mandelbrot explorer using the adjacent Wgame checkout.
+A progressively refined Mandelbrot explorer using Wgame from crates.io.
 
 ```sh
 cargo run --release --locked
@@ -56,9 +56,22 @@ matching the preview and color pickers; its contracts live in
 
 ## Browser
 
+With [Trunk](https://trunkrs.dev/) and the `wasm32-unknown-unknown` Rust target
+installed, build the static HTML, JavaScript, and Wasm files into `dist/`:
+
 ```sh
-NO_COLOR=true trunk serve --release --no-default-features --features web --locked
+trunk build --release --no-default-features --features web --locked
 ```
+
+Serve `dist/` over HTTP(S), or build and serve locally with:
+
+```sh
+trunk serve --release --no-default-features --features web --locked
+```
+
+The browser needs WebGL2 with floating-point color-buffer support
+(`EXT_color_buffer_float`) for sample accumulation. Ordinary static hosting
+is sufficient; cross-origin isolation headers are not required.
 
 The same application runs through Wgame's configured web backend. Reference
 construction uses cooperative 2 ms slices on the browser main thread, yielding
@@ -104,10 +117,9 @@ views. It includes CPU reference construction, encoding, queue/driver overhead,
 and completion-worker scheduling; it measures neither GPU timestamps nor frame rate. Set
 `FRACTALS_TEST_IMAGE=/tmp/fractals.ppm` to export its 960×640 refined image.
 
-Build browser artifacts with `trunk build --release --no-default-features
---features web --locked --dist /tmp/fractals-web`, then serve that directory over
-HTTP. Verify deep rendering, refinement, navigation, and panel toggling in an
-actual browser; generating artifacts alone does not execute Wasm or WebGL.
+After [building and serving the browser app](#browser), verify deep rendering,
+refinement, navigation, and panel toggling in an actual browser; generating
+artifacts alone does not execute Wasm or WebGL.
 
 The numerical library also builds without desktop/GPU dependencies. Follow
 [the reference-orbit benchmark instructions](docs/deep-zoom.md#reproducible-cpu-benchmarks)
