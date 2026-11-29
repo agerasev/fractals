@@ -79,9 +79,12 @@ fn a_stop_color_picker_opens_and_edits_only_its_stop() {
         .shapes
         .iter()
         .find_map(|shape| match &shape.shape {
-            egui::Shape::Mesh(mesh) => {
-                let bounds = mesh.calc_bounds();
-                (bounds.width() > 100.0 && bounds.height() > 100.0).then_some(bounds)
+            egui::Shape::Rect(rect)
+                if rect.brush.is_some()
+                    && rect.rect.width() > 100.0
+                    && (rect.rect.width() - rect.rect.height()).abs() < 1.0 =>
+            {
+                Some(rect.rect)
             }
             _ => None,
         })
@@ -201,7 +204,7 @@ fn p_works_with_canvas_focus_but_does_not_interrupt_text_entry() {
                     } else {
                         ui.interact(
                             ui.available_rect_before_wrap(),
-                            egui::Id::new("test-canvas"),
+                            egui::Id::unique("test-canvas"),
                             egui::Sense::click_and_drag(),
                         )
                     };

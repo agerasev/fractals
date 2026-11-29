@@ -22,14 +22,13 @@ required-features = ["benchmark"]
 
 [features]
 default = ["desktop"]
-app = ["dep:wgame", "dep:wgame-egui", "dep:wgpu", "dep:bytemuck"]
-desktop = ["app", "wgame/desktop", "wgame-egui/desktop"]
-web = ["app", "wgame/web", "wgame-egui/web"]
+app = ["dep:wgame", "dep:wgpu", "dep:bytemuck"]
+desktop = ["app", "wgame/desktop"]
+web = ["app", "wgame/web"]
 benchmark = ["dep:serde", "dep:serde_json", "dep:wasm-bindgen"]
 
 [dependencies]
-wgame = { version = "0.1.0", default-features = false, optional = true }
-wgame-egui = { version = "0.1.0", default-features = false, optional = true }
+wgame = { version = "0.2.0", default-features = false, features = ["egui"], optional = true }
 wgpu = { version = "30.0.1", default-features = false, features = ["std", "wgsl"], optional = true }
 bytemuck = { version = "1.25.2", optional = true }
 dashu-float = { version = "0.6.2", default-features = false, features = ["std"] }

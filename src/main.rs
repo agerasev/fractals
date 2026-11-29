@@ -12,7 +12,7 @@ mod view;
 use std::{cell::RefCell, rc::Rc, time::Duration};
 use view::{Navigation, View};
 use wgame::{ContentFrame, Result, Window, WindowHost, gfx::Target, glam::Vec2};
-use wgame_egui::{EguiWindow, egui};
+use wgame::{EguiWindow, egui};
 
 #[derive(Default)]
 struct State {
@@ -44,6 +44,7 @@ async fn main(window: Window<'_>) -> Result<()> {
             canvas
         }
     });
+    let mut endpoint = wgame::EguiInput::new(&mut host);
     let context = host.context().clone();
     let mut renderer = renderer::Worker::new(host.graphics(), {
         let context = context.clone();
@@ -80,7 +81,7 @@ async fn main(window: Window<'_>) -> Result<()> {
             }
             state.borrow_mut().controls.canvas_height = height;
         }
-        if navigation.update(frame.input(), size, frame.scale_factor() as f32) {
+        if navigation.update(&endpoint.read(), size, frame.scale_factor() as f32) {
             frame.discard();
             break;
         }

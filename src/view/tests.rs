@@ -11,9 +11,10 @@ fn point(view: &View, position: Vec2, size: Vec2) -> Vec2 {
 }
 
 fn input(events: Vec<Event>) -> CanvasInput {
-    let mut input = CanvasInput::default();
-    input.events = events;
-    input
+    CanvasInput {
+        events,
+        ..Default::default()
+    }
 }
 
 #[test]
@@ -46,7 +47,7 @@ fn drag_follows_pointer_and_cancellation_ends_capture() {
             Event::Button {
                 button: Button::Primary,
                 pressed: true,
-                position: start,
+                position: Some(start),
             },
             Event::Moved(end),
         ]),
@@ -84,4 +85,34 @@ fn resize_preserves_aspect_and_reset_restores_initial_view() {
         1.0,
     );
     assert_eq!(navigation.view, View::default());
+}
+
+#[test]
+fn release_without_coordinates_or_in_compressed_history_ends_pan() {
+    use wgame::typed_input::InputState;
+
+    for compressed in [false, true] {
+        let mut navigation = Navigation::default();
+        let mut events = InputState::with_capacity(1);
+        let size = Vec2::splat(800.0);
+        events.push(Event::Button {
+            button: Button::Primary,
+            pressed: true,
+            position: Some(size * 0.5),
+        });
+        navigation.update(&events.read(), size, 1.0);
+        events.push(Event::Button {
+            button: Button::Primary,
+            pressed: false,
+            position: None,
+        });
+        if !compressed {
+            navigation.update(&events.read(), size, 1.0);
+        }
+        events.push(Event::Moved(Vec2::ZERO));
+        navigation.update(&events.read(), size, 1.0);
+        events.push(Event::Moved(size));
+        navigation.update(&events.read(), size, 1.0);
+        assert_eq!(navigation.view, View::default());
+    }
 }

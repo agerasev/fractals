@@ -32,6 +32,13 @@ impl Default for Navigation {
 impl Navigation {
     /// Process events in order. Returns true when Escape requests exit.
     pub fn update(&mut self, input: &CanvasInput, size: Vec2, scale: f32) -> bool {
+        if input.compressed.cancelled
+            || input.compressed.pointer_cancelled
+            || input.compressed.button_released(Button::Primary)
+        {
+            self.dragging = false;
+            self.pointer = None;
+        }
         for event in &input.events {
             match *event {
                 Event::Moved(position) => {
@@ -52,8 +59,8 @@ impl Navigation {
                     pressed,
                     position,
                 } => {
-                    self.pointer = Some(position);
-                    self.dragging = pressed;
+                    self.pointer = position;
+                    self.dragging = pressed && position.is_some();
                 }
                 Event::Scroll(delta) => {
                     if let Some(position) = self.pointer.or(input.pointer) {
@@ -81,7 +88,7 @@ impl Navigation {
                     }
                     _ => {}
                 },
-                Event::Cancelled => {
+                Event::Cancelled | Event::PointerCancelled => {
                     self.pointer = None;
                     self.dragging = false;
                 }

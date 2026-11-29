@@ -6,7 +6,7 @@ use crate::{
     settings::{MAX_ITERATIONS, Settings},
     view::View,
 };
-use wgame_egui::egui::{self, Color32};
+use wgame::egui::{self, Color32};
 
 pub struct Controls {
     pub expanded: bool,
